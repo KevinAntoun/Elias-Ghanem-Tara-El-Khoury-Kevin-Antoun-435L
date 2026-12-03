@@ -16,6 +16,7 @@ x-service-env: &service-env
   AUDIT_SERVICE_URL: http://audit:5005
   VULNERABILITIES_SERVICE_URL: http://vulnerabilities:5007
   NOTIFICATIONS_SERVICE_URL: http://notifications:5008
+  PLAYBOOKS_SERVICE_URL: http://playbooks:5009
 
 name: security-incidents
 
@@ -88,6 +89,21 @@ services:
     env_file: .env
     environment: *service-env
     ports: ["5008:5008"]
+    volumes: [db-data:/data]
+    networks: [backend]
+    depends_on:
+      users: {condition: service_healthy}
+      audit: {condition: service_healthy}
+    restart: unless-stopped
+
+  playbooks:
+    build:
+      context: .
+      dockerfile: services/playbooks/Dockerfile
+    image: security-incidents/playbooks:2.0.0
+    env_file: .env
+    environment: *service-env
+    ports: ["5009:5009"]
     volumes: [db-data:/data]
     networks: [backend]
     depends_on:
