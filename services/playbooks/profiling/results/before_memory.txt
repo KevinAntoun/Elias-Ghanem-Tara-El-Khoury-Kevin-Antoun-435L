@@ -1,0 +1,29 @@
+Workload memory: start 50.41 MiB, peak 52.71 MiB, increase 2.30 MiB over 437 samples
+
+Filename: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+
+Line #    Mem usage    Increment  Occurrences   Line Contents
+=============================================================
+   471    50.21 MiB    50.21 MiB           1   @bp.get("")
+   472                                         @require_roles("ADMIN", "ANALYST", "AUDITOR")
+   473                                         def list_playbooks():
+   474                                             """GET /playbooks: list every playbook with its action counts.
+   475                                         
+   476                                             Author: Elias Ghanem.
+   477                                         
+   478                                             Each playbook includes action_count and completed_count.
+   479                                             Returns 200, 401, 403 or 500.
+   480                                             """
+   481    50.21 MiB     0.00 MiB           1       try:
+   482    50.96 MiB     0.75 MiB           1           rows = get_db().execute(PLAYBOOK_SELECT_SQL + " ORDER BY p.id DESC").fetchall()
+   483                                             except sqlite3.DatabaseError:
+   484                                                 return _error("Unable to retrieve playbooks.", 500)
+   485                                         
+   486    51.15 MiB     0.19 MiB        2001       playbooks = [_playbook(row) for row in rows]
+   487    52.35 MiB     1.20 MiB           3       return jsonify({
+   488    51.15 MiB     0.00 MiB           1           "status": "success",
+   489    51.15 MiB     0.00 MiB           1           "count": len(playbooks),
+   490    51.15 MiB     0.00 MiB           1           "playbooks": playbooks,
+   491    52.35 MiB     0.00 MiB           1       }), 200
+
+

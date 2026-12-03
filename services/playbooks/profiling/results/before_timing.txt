@@ -1,0 +1,11 @@
+Workload: 2000 seeded playbooks with 8 actions each, 10 lists, 200 reads by id, 100 creates (2 actions), 100 added actions, 200 status updates, 100 deletes; 5 repetitions (median reported).
+Python 3.12.10 on win32
+
+operation                  median total (ms)
+list_playbooks                        500.70
+get_playbook                          772.36
+create_playbook                      1258.46
+add_action                           1005.18
+update_status                        2001.45
+delete_playbook                       991.00
+TOTAL                                6529.16
