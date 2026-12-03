@@ -79,8 +79,12 @@ def _json_object():
 
 
 def _notification(row):
-    """Convert a database row into the API's notification representation."""
-    return {column: row[column] for column in NOTIFICATION_COLUMNS}
+    """Convert a database row into the API's notification representation.
+
+    Values are read by position (the column order of SELECT_SQL), which is
+    cheaper than one name lookup per column on long histories.
+    """
+    return dict(zip(NOTIFICATION_COLUMNS, row))
 
 
 def _fetch(db, notification_id):
