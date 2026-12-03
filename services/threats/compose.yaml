@@ -1,0 +1,33 @@
+x-runtime: &runtime
+  image: eece435l-threats:local
+  environment:
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the environment or the local .env}
+  volumes:
+    - threat-data:/data
+
+services:
+  threats:
+    <<: *runtime
+    build:
+      context: ../..
+      dockerfile: services/threats/Dockerfile
+    ports:
+      - "127.0.0.1:${THREATS_HOST_PORT:-5004}:5004"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5004/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  users:
+    <<: *runtime
+    pull_policy: never
+    command: ["python", "-m", "services.users.app"]
+    ports:
+      - "127.0.0.1:${USERS_HOST_PORT:-5001}:5001"
+    depends_on:
+      threats:
+        condition: service_healthy
+
+volumes:
+  threat-data:
