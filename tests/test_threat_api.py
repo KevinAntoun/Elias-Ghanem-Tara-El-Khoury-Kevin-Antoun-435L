@@ -1,7 +1,7 @@
 """Integration-style Flask tests for all six Threat Intelligence routes.
 
 Run from the repository root:
-    python -m pytest tests/test_threats_all_apis.py -v
+    python -m pytest tests/test_threat_api.py -v
 
 The test database is in memory. These tests do not touch the team's SQLite file.
 """
@@ -13,6 +13,8 @@ import pytest
 from flask import Flask
 
 import shared.auth as auth
+from shared.database import get_db
+from services.threats.app import app as threats_app
 import services.threats.routes as threat_routes
 
 
@@ -94,6 +96,35 @@ def seed_threat(api, *, threat_type="IP Address", threat_value="192.0.2.15",
     )
     api["db"].commit()
     return cursor.lastrowid
+
+
+def test_validate_normalizes_ipv6_and_optional_text():
+    threat = threat_routes.validate_new_threat(sample_threat(
+        threat_value=" 2001:0DB8:0000:0000:0000:0000:0000:0001 ",
+        description="  ",
+        source="  Internal monitoring  ",
+    ))
+    assert threat["threat_value"] == "2001:db8::1"
+    assert threat["description"] is None
+    assert threat["source"] == "Internal monitoring"
+
+
+@pytest.mark.parametrize("length,valid", [(63, True), (64, False)])
+def test_validate_domain_label_boundary(length, valid):
+    domain = "a" * length + ".example"
+    payload = sample_threat(threat_type="Domain", threat_value=domain)
+    if valid:
+        assert threat_routes.validate_new_threat(payload)["threat_value"] == domain
+    else:
+        with pytest.raises(ValueError, match="Invalid domain"):
+            threat_routes.validate_new_threat(payload)
+
+
+def test_insert_duplicate_raises_and_keeps_original_record(api):
+    seed_threat(api)
+    with pytest.raises(threat_routes.DuplicateThreatError, match="already exists"):
+        threat_routes.insert_threat(api["db"], sample_threat())
+    assert api["db"].execute("SELECT COUNT(*) FROM threats").fetchone()[0] == 1
 
 
 # 1. POST /threats
@@ -357,3 +388,41 @@ def test_read_roles_are_allowed(api, role, path):
     seed_threat(api)
     response = api["client"].get(path, headers=headers(api, role))
     assert response.status_code == 200
+
+
+def test_unexpected_write_error_is_generic_and_rolls_back(api):
+    api["db"].executescript("""
+        CREATE TRIGGER test_write_failure AFTER INSERT ON threats
+        BEGIN
+            SELECT RAISE(FAIL, 'internal diagnostic');
+        END;
+    """)
+
+    response = api["client"].post("/threats", json=sample_threat(), headers=headers(api))
+
+    assert response.status_code == 500
+    assert response.json == {"status": "error", "message": "Unable to process the threat request."}
+    assert api["db"].execute("SELECT COUNT(*) FROM threats").fetchone()[0] == 0
+
+
+def test_locked_storage_returns_503_and_accepts_retry(db, auth_headers, monkeypatch):
+    def no_busy_wait():
+        connection = get_db()
+        connection.execute("PRAGMA busy_timeout = 0")
+        return connection
+
+    monkeypatch.setitem(threats_app.config, "TESTING", True)
+    monkeypatch.setattr(threat_routes, "get_db", no_busy_wait)
+    client = threats_app.test_client()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        response = client.post("/threats", json=sample_threat(), headers=auth_headers["ADMIN"])
+    finally:
+        db.rollback()
+
+    assert response.status_code == 503
+    assert response.json == {"status": "error", "message": "Threat storage is temporarily unavailable."}
+    assert db.execute("SELECT COUNT(*) FROM threats").fetchone()[0] == 0
+
+    retry = client.post("/threats", json=sample_threat(), headers=auth_headers["ADMIN"])
+    assert retry.status_code == 201

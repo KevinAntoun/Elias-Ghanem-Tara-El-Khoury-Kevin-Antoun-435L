@@ -5,16 +5,15 @@ API authorization:
 - ANALYST and AUDITOR: list, retrieve and search only.
 - EMPLOYEE: no access.
 
-The shared authentication contract is provided by ``shared.auth.require_roles``.
-Audit event delivery must be integrated once the team's Audit service contract
-is agreed; this module does not claim to write audit events.
+The shared app factory records audit events and the route decorators enforce
+authentication and roles.
 """
 
 import ipaddress
 import re
 import sqlite3
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from shared.auth import require_roles
 from shared.database import get_db
@@ -34,6 +33,7 @@ SEVERITIES = {"Low", "Medium", "High", "Critical"}
 CREATE_FIELDS = {"threat_type", "threat_value", "description", "severity", "source"}
 UPDATE_FIELDS = {"description", "severity", "source"}
 SEARCH_FIELDS = {"threat_type", "threat_value", "severity", "source"}
+UNAVAILABLE_SQLITE_CODES = {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_CANTOPEN}
 
 
 class DuplicateThreatError(ValueError):
@@ -43,6 +43,17 @@ class DuplicateThreatError(ValueError):
 def _error(message, status_code):
     """Create a consistent JSON error response."""
     return jsonify({"status": "error", "message": message}), status_code
+
+
+@bp.errorhandler(sqlite3.DatabaseError)
+def threat_storage_error(error):
+    """Report unavailable SQLite storage separately from unexpected errors."""
+    code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+    if code in UNAVAILABLE_SQLITE_CODES:
+        current_app.logger.warning("Threat storage unavailable (%s)", error.sqlite_errorname)
+        return _error("Threat storage is temporarily unavailable.", 503)
+    current_app.logger.exception("Threat database operation failed")
+    return _error("Unable to process the threat request.", 500)
 
 
 def _json_body():
@@ -127,28 +138,27 @@ def insert_threat(db, data):
     """Insert a validated threat and return the saved record as a dict."""
     threat = validate_new_threat(data)
     try:
-        cursor = db.execute(
-            """
-            INSERT INTO threats
-                (threat_type, threat_value, description, severity, source)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                threat["threat_type"],
-                threat["threat_value"],
-                threat["description"],
-                threat["severity"],
-                threat["source"],
-            ),
-        )
-        db.commit()
+        with db:
+            cursor = db.execute(
+                """
+                INSERT INTO threats
+                    (threat_type, threat_value, description, severity, source)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    threat["threat_type"],
+                    threat["threat_value"],
+                    threat["description"],
+                    threat["severity"],
+                    threat["source"],
+                ),
+            )
+            row = db.execute("SELECT * FROM threats WHERE id = ?", (cursor.lastrowid,)).fetchone()
     except sqlite3.IntegrityError as exc:
-        db.rollback()
         if "UNIQUE constraint failed: threats.threat_type, threats.threat_value" in str(exc):
             raise DuplicateThreatError("Threat indicator already exists.") from exc
         raise
 
-    row = db.execute("SELECT * FROM threats WHERE id = ?", (cursor.lastrowid,)).fetchone()
     return dict(row)
 
 
@@ -163,7 +173,7 @@ def create_threat():
     """POST /threats: create a threat (ADMIN only).
 
     Expects threat_type, threat_value and severity; description and source
-    are optional. Returns 201, 400, 401, 403, 409 or 500.
+    are optional. Returns 201, 400, 401, 403, 409, 500 or 503.
     """
     try:
         data = _json_body()
@@ -172,8 +182,6 @@ def create_threat():
         return _error(str(exc), 409)
     except ValueError as exc:
         return _error(str(exc), 400)
-    except sqlite3.DatabaseError:
-        return _error("Unable to create threat.", 500)
 
     send_critical_security_alert("threats", threat["id"], threat["severity"])
     response = jsonify({
@@ -190,18 +198,14 @@ def create_threat():
 @require_roles("ADMIN", "ANALYST", "AUDITOR")
 def list_threats():
     """GET /threats: list all indicators newest first (read-only roles)."""
-    try:
-        rows = get_db().execute(
-            """
-            SELECT id, threat_type, threat_value, description,
-                   severity, source, created_at
-            FROM threats
-            ORDER BY id DESC
-            """
-        ).fetchall()
-    except sqlite3.DatabaseError:
-        return _error("Unable to retrieve threats.", 500)
-
+    rows = get_db().execute(
+        """
+        SELECT id, threat_type, threat_value, description,
+               severity, source, created_at
+        FROM threats
+        ORDER BY id DESC
+        """
+    ).fetchall()
     threats = [dict(row) for row in rows]
     return jsonify({"status": "success", "count": len(threats), "threats": threats}), 200
 
@@ -248,11 +252,7 @@ def search_threats():
         "SELECT id, threat_type, threat_value, description, severity, source, created_at "
         "FROM threats WHERE " + " AND ".join(clauses) + " ORDER BY id DESC"
     )
-    try:
-        rows = get_db().execute(sql, params).fetchall()
-    except sqlite3.DatabaseError:
-        return _error("Unable to search threats.", 500)
-
+    rows = get_db().execute(sql, params).fetchall()
     threats = [dict(row) for row in rows]
     return jsonify({"status": "success", "count": len(threats), "threats": threats}), 200
 
@@ -261,18 +261,14 @@ def search_threats():
 @require_roles("ADMIN", "ANALYST", "AUDITOR")
 def get_threat(threat_id):
     """GET /threats/<id>: retrieve one indicator, or return 404."""
-    try:
-        row = get_db().execute(
-            """
-            SELECT id, threat_type, threat_value, description,
-                   severity, source, created_at
-            FROM threats WHERE id = ?
-            """,
-            (threat_id,),
-        ).fetchone()
-    except sqlite3.DatabaseError:
-        return _error("Unable to retrieve threat.", 500)
-
+    row = get_db().execute(
+        """
+        SELECT id, threat_type, threat_value, description,
+               severity, source, created_at
+        FROM threats WHERE id = ?
+        """,
+        (threat_id,),
+    ).fetchone()
     if row is None:
         return _error("Threat not found.", 404)
     return jsonify({"status": "success", "threat": dict(row)}), 200
@@ -284,7 +280,7 @@ def update_threat(threat_id):
     """PUT /threats/<id>: edit description, severity and/or source (ADMIN).
 
     Type/value/ID cannot be changed by this endpoint.
-    Returns 200, 400, 401, 403, 404 or 500.
+    Returns 200, 400, 401, 403, 404, 500 or 503.
     """
     try:
         data = _json_body()
@@ -304,30 +300,24 @@ def update_threat(threat_id):
             else:
                 updated[name] = _optional_text(data, name)
 
-        # Every column is from the fixed UPDATE_FIELDS allowlist.
-        assignments = ", ".join(f"{column} = ?" for column in updated)
-        params = list(updated.values()) + [threat_id]
-        db = get_db()
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    # Every column is from the fixed UPDATE_FIELDS allowlist.
+    assignments = ", ".join(f"{column} = ?" for column in updated)
+    params = list(updated.values()) + [threat_id]
+    with get_db() as db:
+        # Serialize the previous-severity read and write with competing updates.
+        db.execute("BEGIN IMMEDIATE")
         old = db.execute(
             "SELECT severity FROM threats WHERE id = ?", (threat_id,)
         ).fetchone()
-        cursor = db.execute(
-            f"UPDATE threats SET {assignments} WHERE id = ?",
-            params,
-        )
-        if cursor.rowcount == 0:
-            db.rollback()
+        if old is None:
             return _error("Threat not found.", 404)
-        db.commit()
+        db.execute(f"UPDATE threats SET {assignments} WHERE id = ?", params)
         row = db.execute("SELECT * FROM threats WHERE id = ?", (threat_id,)).fetchone()
 
-    except ValueError as exc:
-        return _error(str(exc), 400)
-    except sqlite3.DatabaseError:
-        get_db().rollback()
-        return _error("Unable to update threat.", 500)
-
-    if old is not None and old["severity"] != "Critical" and row["severity"] == "Critical":
+    if old["severity"] != "Critical" and row["severity"] == "Critical":
         send_critical_security_alert("threats", threat_id, "Critical")
     return jsonify({
         "status": "success",
@@ -340,16 +330,10 @@ def update_threat(threat_id):
 @require_roles("ADMIN")
 def delete_threat(threat_id):
     """DELETE /threats/<id>: remove an indicator (ADMIN only)."""
-    db = get_db()
-    try:
+    with get_db() as db:
         cursor = db.execute("DELETE FROM threats WHERE id = ?", (threat_id,))
-        if cursor.rowcount == 0:
-            db.rollback()
-            return _error("Threat not found.", 404)
-        db.commit()
-    except sqlite3.DatabaseError:
-        db.rollback()
-        return _error("Unable to delete threat.", 500)
+    if cursor.rowcount == 0:
+        return _error("Threat not found.", 404)
 
     return jsonify({
         "status": "success",

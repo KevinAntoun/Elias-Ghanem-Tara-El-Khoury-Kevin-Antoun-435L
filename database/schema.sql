@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS threats (
     UNIQUE(threat_type, threat_value)
 );
 
+CREATE INDEX IF NOT EXISTS idx_threats_severity ON threats (severity);
+CREATE INDEX IF NOT EXISTS idx_threats_type_severity ON threats (threat_type, severity);
+
 CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY,
     user_id INTEGER REFERENCES users(id),
