@@ -25,3 +25,7 @@ docs/_build/
 Thumbs.db
 .vscode/
 .idea/
+
+# Sprint II - Generated build files
+.pybuilder/
+target/
