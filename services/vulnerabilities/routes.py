@@ -62,6 +62,7 @@ SELECT_SQL = (
     "a.criticality AS asset_criticality "
     "FROM vulnerabilities v LEFT JOIN assets a ON a.id = v.affected_asset_id"
 )
+ASSET_NAME_INDEX = len(VULNERABILITY_COLUMNS)
 
 
 class VulnerabilityConflict(Exception):
@@ -84,13 +85,18 @@ def _json_object():
 
 
 def _vulnerability(row):
-    """Convert a joined row into the API's vulnerability representation."""
-    result = {column: row[column] for column in VULNERABILITY_COLUMNS}
-    result["affected_asset"] = None if row["asset_name"] is None else {
-        "id": row["affected_asset_id"],
-        "name": row["asset_name"],
-        "asset_type": row["asset_type"],
-        "criticality": row["asset_criticality"],
+    """Convert a joined row into the API's vulnerability representation.
+
+    Values are read by position (the column order of SELECT_SQL), which is
+    cheaper than one name lookup per column on large lists.
+    """
+    result = dict(zip(VULNERABILITY_COLUMNS, row))
+    asset_name = row[ASSET_NAME_INDEX]
+    result["affected_asset"] = None if asset_name is None else {
+        "id": result["affected_asset_id"],
+        "name": asset_name,
+        "asset_type": row[ASSET_NAME_INDEX + 1],
+        "criticality": row[ASSET_NAME_INDEX + 2],
     }
     return result
 

@@ -1,0 +1,29 @@
+Workload memory: start 55.89 MiB, peak 60.34 MiB, increase 4.45 MiB over 554 samples
+
+Filename: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\vulnerabilities\routes.py
+
+Line #    Mem usage    Increment  Occurrences   Line Contents
+=============================================================
+   367    56.14 MiB    56.14 MiB           1   @bp.get("")
+   368                                         @require_roles("ADMIN", "ANALYST", "AUDITOR")
+   369                                         def list_vulnerabilities():
+   370                                             """GET /vulnerabilities: list every vulnerability, newest first.
+   371                                         
+   372                                             Author: Elias Ghanem.
+   373                                         
+   374                                             Each record includes its severity, current status and the affected
+   375                                             asset's identifying details. Returns 200, 401, 403 or 500.
+   376                                             """
+   377    56.14 MiB     0.00 MiB           1       try:
+   378    56.63 MiB     0.49 MiB           1           rows = get_db().execute(SELECT_SQL + " ORDER BY v.id DESC").fetchall()
+   379                                             except sqlite3.DatabaseError:
+   380                                                 return _error("Unable to retrieve vulnerabilities.", 500)
+   381                                         
+   382    57.02 MiB     0.39 MiB        5001       vulnerabilities = [_vulnerability(row) for row in rows]
+   383    60.14 MiB     3.12 MiB           3       return jsonify({
+   384    57.02 MiB     0.00 MiB           1           "status": "success",
+   385    57.02 MiB     0.00 MiB           1           "count": len(vulnerabilities),
+   386    57.02 MiB     0.00 MiB           1           "vulnerabilities": vulnerabilities,
+   387    60.14 MiB     0.00 MiB           1       }), 200
+
+

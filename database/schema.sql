@@ -86,6 +86,15 @@ CREATE TABLE IF NOT EXISTS vulnerabilities (
     resolution_date TEXT
 );
 
+-- Sprint II (Elias Ghanem, Service 7): indexes for the duplicate-CVE check
+-- and the vulnerability search filters.
+CREATE INDEX IF NOT EXISTS idx_vulnerabilities_cve_asset
+    ON vulnerabilities(cve_identifier, affected_asset_id);
+CREATE INDEX IF NOT EXISTS idx_vulnerabilities_asset
+    ON vulnerabilities(affected_asset_id);
+CREATE INDEX IF NOT EXISTS idx_vulnerabilities_severity_status
+    ON vulnerabilities(severity, status);
+
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
