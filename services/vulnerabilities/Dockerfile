@@ -1,0 +1,34 @@
+# Vulnerability Management service (Service 7) - Elias Ghanem
+# Build from the repository root:
+#   docker build -f services/vulnerabilities/Dockerfile -t security-incidents/vulnerabilities:2.0.0 .
+# Secrets (JWT_SECRET, AUDIT/NOTIFICATION/REFERENCE tokens) are passed at run
+# time with --env-file or Compose; none are copied into the image.
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOST=0.0.0.0 \
+    VULNERABILITIES_PORT=5007 \
+    DATABASE_PATH=/data/security_incidents.db
+
+WORKDIR /app
+
+COPY services/vulnerabilities/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY shared/ shared/
+COPY database/__init__.py database/init_db.py database/schema.sql database/
+COPY services/__init__.py services/
+COPY services/vulnerabilities/__init__.py services/vulnerabilities/app.py services/vulnerabilities/routes.py services/vulnerabilities/
+
+# Run as an unprivileged user; /data holds the SQLite file on a volume.
+RUN useradd --uid 1000 --create-home appuser && mkdir /data && chown appuser /data
+USER appuser
+VOLUME /data
+
+EXPOSE 5007
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5007/health', timeout=2)"
+
+CMD ["sh", "-c", "python -m database.init_db && python -m services.vulnerabilities.app"]
