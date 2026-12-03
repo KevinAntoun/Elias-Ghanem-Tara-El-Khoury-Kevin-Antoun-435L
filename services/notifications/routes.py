@@ -42,6 +42,7 @@ from shared.auth import current_user, require_roles
 from shared.internal_auth import require_admin_or_notification_service
 from shared.database import get_db
 from shared.reference_client import use_local_references, lookup_user
+from .rate_limit import rate_limited
 
 bp = Blueprint("notifications", __name__, url_prefix="/notifications")
 
@@ -184,6 +185,7 @@ def insert_notification(db, data):
 
 @bp.post("")
 @require_admin_or_notification_service
+@rate_limited("CREATE")
 def create_notification():
     """POST /notifications: send as ADMIN or trusted notification producer.
 
@@ -191,7 +193,8 @@ def create_notification():
 
     Requires user_id, title, message, notification_type and severity.
     The status always starts as Unread and read_at as null.
-    Returns 201, 400, 401, 403 or 500.
+    Rate limited per caller (NOTIFICATIONS_RATE_LIMIT_CREATE).
+    Returns 201, 400, 401, 403, 429 or 500.
     """
     try:
         notification = insert_notification(get_db(), _json_object())
@@ -247,6 +250,7 @@ def list_user_notifications(user_id):
 
 @bp.get("/search")
 @require_roles("ADMIN", "ANALYST", "AUDITOR")
+@rate_limited("SEARCH")
 def search_notifications():
     """GET /notifications/search: filter by user, type, severity and status.
 
@@ -255,7 +259,8 @@ def search_notifications():
     Query names: user_id, notification_type, severity, status. All filters
     are exact matches combined with AND, and at least one is required.
     Analysts only see their own notifications. Returns 200 (possibly with an
-    empty list), 400, 401, 403 or 500.
+    empty list), 400, 401, 403, 429 or 500. Rate limited per caller
+    (NOTIFICATIONS_RATE_LIMIT_SEARCH).
     """
     supplied = request.args.to_dict(flat=False)
     if not supplied:
