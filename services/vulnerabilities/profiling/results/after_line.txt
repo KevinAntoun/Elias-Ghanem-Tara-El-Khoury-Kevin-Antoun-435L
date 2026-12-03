@@ -1,0 +1,196 @@
+Timer unit: 0.001 s
+
+Total time: 1.51913 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\vulnerabilities\routes.py
+Function: list_vulnerabilities at line 373
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   373                                           @bp.get("")
+   374                                           @require_roles("ADMIN", "ANALYST", "AUDITOR")
+   375                                           def list_vulnerabilities():
+   376                                               """GET /vulnerabilities: list every vulnerability, newest first.
+   377                                           
+   378                                               Author: Elias Ghanem.
+   379                                           
+   380                                               Each record includes its severity, current status and the affected
+   381                                               asset's identifying details. Returns 200, 401, 403 or 500.
+   382                                               """
+   383        10          0.0      0.0      0.0      try:
+   384        10        458.2     45.8     30.2          rows = get_db().execute(SELECT_SQL + " ORDER BY v.id DESC").fetchall()
+   385                                               except sqlite3.DatabaseError:
+   386                                                   return _error("Unable to retrieve vulnerabilities.", 500)
+   387                                           
+   388        10        694.3     69.4     45.7      vulnerabilities = [_vulnerability(row) for row in rows]
+   389        30        366.6     12.2     24.1      return jsonify({
+   390        10          0.0      0.0      0.0          "status": "success",
+   391        10          0.0      0.0      0.0          "count": len(vulnerabilities),
+   392        10          0.0      0.0      0.0          "vulnerabilities": vulnerabilities,
+   393        10          0.0      0.0      0.0      }), 200
+
+Total time: 0.339407 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\vulnerabilities\routes.py
+Function: search_vulnerabilities at line 396
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   396                                           @bp.get("/search")
+   397                                           @require_roles("ADMIN", "ANALYST", "AUDITOR")
+   398                                           def search_vulnerabilities():
+   399                                               """GET /vulnerabilities/search: filter by CVE, severity, asset and status.
+   400                                           
+   401                                               Author: Elias Ghanem.
+   402                                           
+   403                                               Query names: cve_identifier, severity, affected_asset_id, status.
+   404                                               cve_identifier is a case-insensitive partial match (e.g. CVE-2024);
+   405                                               the other filters are exact. Multiple filters are combined with AND.
+   406                                               Returns 200 (possibly with an empty list), 400, 401, 403 or 500.
+   407                                               """
+   408        30          5.5      0.2      1.6      supplied = request.args.to_dict(flat=False)
+   409        30          0.0      0.0      0.0      if not supplied:
+   410                                                   return _error("At least one search filter is required.", 400)
+   411        30          0.2      0.0      0.1      unknown = set(supplied) - SEARCH_FIELDS
+   412        30          0.0      0.0      0.0      if unknown:
+   413                                                   return _error("Unsupported filter(s): " + ", ".join(sorted(unknown)), 400)
+   414                                           
+   415        30          0.0      0.0      0.0      clauses = []
+   416        30          0.0      0.0      0.0      params = []
+   417        70          0.1      0.0      0.0      for name, values in supplied.items():
+   418        40          0.1      0.0      0.0          if len(values) != 1 or not values[0].strip():
+   419                                                       return _error(f"{name} must be provided exactly once and not be empty.", 400)
+   420        40          0.0      0.0      0.0          value = values[0].strip()
+   421        40          0.0      0.0      0.0          if name == "cve_identifier":
+   422        10          0.4      0.0      0.1              if not re.fullmatch(r"[A-Za-z0-9-]{1,30}", value):
+   423                                                           return _error("cve_identifier may only contain letters, digits and hyphens.", 400)
+   424        10          0.0      0.0      0.0              clauses.append("instr(upper(v.cve_identifier), ?) > 0")
+   425        10          0.0      0.0      0.0              params.append(value.upper())
+   426        30          0.0      0.0      0.0          elif name == "severity":
+   427        10          0.0      0.0      0.0              if value not in SEVERITIES:
+   428                                                           return _error("severity must be Low, Medium, High or Critical.", 400)
+   429        10          0.0      0.0      0.0              clauses.append("v.severity = ?")
+   430        10          0.0      0.0      0.0              params.append(value)
+   431        20          0.0      0.0      0.0          elif name == "status":
+   432        10          0.0      0.0      0.0              if value not in LIFECYCLE:
+   433                                                           return _error("status must be one of: " + ", ".join(LIFECYCLE) + ".", 400)
+   434        10          0.0      0.0      0.0              clauses.append("v.status = ?")
+   435        10          0.0      0.0      0.0              params.append(value)
+   436        10          0.0      0.0      0.0          elif name == "affected_asset_id":
+   437        10          0.3      0.0      0.1              if not re.fullmatch(r"[0-9]+", value) or int(value) <= 0:
+   438                                                           return _error("affected_asset_id must be a positive integer.", 400)
+   439        10          0.0      0.0      0.0              clauses.append("v.affected_asset_id = ?")
+   440        10          0.0      0.0      0.0              params.append(int(value))
+   441                                           
+   442        30          0.0      0.0      0.0      try:
+   443        90         12.8      0.1      3.8          rows = get_db().execute(
+   444        30          0.2      0.0      0.0              SELECT_SQL + " WHERE " + " AND ".join(clauses) + " ORDER BY v.id DESC",
+   445        30          0.0      0.0      0.0              params,
+   446        30        142.1      4.7     41.9          ).fetchall()
+   447                                               except sqlite3.DatabaseError:
+   448                                                   return _error("Unable to search vulnerabilities.", 500)
+   449                                           
+   450        30        105.0      3.5     30.9      vulnerabilities = [_vulnerability(row) for row in rows]
+   451        90         72.1      0.8     21.2      return jsonify({
+   452        30          0.0      0.0      0.0          "status": "success",
+   453        30          0.1      0.0      0.0          "count": len(vulnerabilities),
+   454        30          0.0      0.0      0.0          "vulnerabilities": vulnerabilities,
+   455        30          0.0      0.0      0.0      }), 200
+
+Total time: 0.956449 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\vulnerabilities\routes.py
+Function: create_vulnerability at line 342
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   342                                           @bp.post("")
+   343                                           @require_roles("ADMIN")
+   344                                           def create_vulnerability():
+   345                                               """POST /vulnerabilities: register a vulnerability (ADMIN only).
+   346                                           
+   347                                               Author: Elias Ghanem.
+   348                                           
+   349                                               Requires title, description, cve_identifier, cvss_score, severity,
+   350                                               affected_asset_id and discovery_source. The status always starts as
+   351                                               Open. Returns 201, 400, 401, 403, 409 or 500.
+   352                                               """
+   353       200          0.2      0.0      0.0      try:
+   354       200        904.4      4.5     94.6          vulnerability = insert_vulnerability(get_db(), _json_object())
+   355                                               except VulnerabilityConflict as exc:
+   356                                                   return _error(str(exc), 409)
+   357                                               except ValueError as exc:
+   358                                                   return _error(str(exc), 400)
+   359                                               except sqlite3.DatabaseError:
+   360                                                   return _error("Unable to create vulnerability.", 500)
+   361                                           
+   362       200          1.6      0.0      0.2      send_critical_security_alert("vulnerabilities", vulnerability["id"], vulnerability["severity"])
+   363       400         44.9      0.1      4.7      response = jsonify({
+   364       200          0.2      0.0      0.0          "status": "success",
+   365       200          0.1      0.0      0.0          "message": "Vulnerability created successfully.",
+   366       200          0.1      0.0      0.0          "vulnerability": vulnerability,
+   367                                               })
+   368       200          2.2      0.0      0.2      response.status_code = 201
+   369       200          2.5      0.0      0.3      response.headers["Location"] = f"/vulnerabilities/{vulnerability['id']}"
+   370       200          0.2      0.0      0.0      return response
+
+Total time: 0.841967 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\vulnerabilities\routes.py
+Function: insert_vulnerability at line 231
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   231                                           def insert_vulnerability(db, data):
+   232                                               """Validate, check relationships and insert a vulnerability record."""
+   233       200         12.7      0.1      1.5      vulnerability = validate_new_vulnerability(data)
+   234                                           
+   235       200          5.2      0.0      0.6      if use_local_references():
+   236       600         29.6      0.0      3.5          exists = db.execute(
+   237       200          0.1      0.0      0.0              "SELECT 1 FROM assets WHERE id = ?", (vulnerability["affected_asset_id"],)
+   238       200          1.9      0.0      0.2          ).fetchone() is not None
+   239                                               else:
+   240                                                   exists = lookup_asset(vulnerability["affected_asset_id"]) is not None
+   241       200          0.1      0.0      0.0      if not exists:
+   242                                                   raise ValueError("affected_asset_id does not identify an existing asset.")
+   243                                           
+   244       600         29.3      0.0      3.5      if db.execute(
+   245       200          0.1      0.0      0.0          """SELECT 1 FROM vulnerabilities
+   246                                                      WHERE cve_identifier = ? AND affected_asset_id = ? AND status != 'Closed'""",
+   247       200          0.1      0.0      0.0          (vulnerability["cve_identifier"], vulnerability["affected_asset_id"]),
+   248       200          0.3      0.0      0.0      ).fetchone() is not None:
+   249                                                   raise VulnerabilityConflict(
+   250                                                       "This CVE is already being tracked for this asset."
+   251                                                   )
+   252                                           
+   253       200          0.7      0.0      0.1      columns = list(vulnerability)
+   254       200          0.1      0.0      0.0      try:
+   255       400        221.4      0.6     26.3          cursor = db.execute(
+   256       400          0.7      0.0      0.1              f"INSERT INTO vulnerabilities ({', '.join(columns)}, status) "
+   257       200          2.7      0.0      0.3              f"VALUES ({', '.join('?' for _ in columns)}, 'Open')",
+   258       200          0.5      0.0      0.1              [vulnerability[column] for column in columns],
+   259                                                   )
+   260       200        464.0      2.3     55.1          db.commit()
+   261                                               except sqlite3.DatabaseError:
+   262                                                   db.rollback()
+   263                                                   raise
+   264       200         72.3      0.4      8.6      return _vulnerability(_fetch(db, cursor.lastrowid))
+
+Total time: 0.621835 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\vulnerabilities\routes.py
+Function: _vulnerability at line 87
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+    87                                           def _vulnerability(row):
+    88                                               """Convert a joined row into the API's vulnerability representation.
+    89                                           
+    90                                               Values are read by position (the column order of SELECT_SQL), which is
+    91                                               cheaper than one name lookup per column on large lists.
+    92                                               """
+    93     57970        284.5      0.0     45.8      result = dict(zip(VULNERABILITY_COLUMNS, row))
+    94     57970         42.3      0.0      6.8      asset_name = row[ASSET_NAME_INDEX]
+    95    115940         90.3      0.0     14.5      result["affected_asset"] = None if asset_name is None else {
+    96     57970         36.5      0.0      5.9          "id": result["affected_asset_id"],
+    97     57970         32.2      0.0      5.2          "name": asset_name,
+    98     57970         39.1      0.0      6.3          "asset_type": row[ASSET_NAME_INDEX + 1],
+    99     57970         36.7      0.0      5.9          "criticality": row[ASSET_NAME_INDEX + 2],
+   100                                               }
+   101     57970         60.4      0.0      9.7      return result
+

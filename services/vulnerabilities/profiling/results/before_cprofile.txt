@@ -1,0 +1,61 @@
+         1458251 function calls (1450941 primitive calls) in 11.082 seconds
+
+   Ordered by: cumulative time
+   List reduced from 436 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.028    0.028   11.082   11.082 profile_vulnerabilities.py:99(workload)
+      840    0.009    0.000   11.013    0.013 profile_vulnerabilities.py:104(timed)
+      840    0.020    0.000   10.987    0.013 testing.py:204(open)
+      840    0.013    0.000   10.430    0.012 test.py:1062(open)
+      840    0.016    0.000   10.382    0.012 test.py:984(run_wsgi_app)
+      840    0.021    0.000    9.972    0.012 test.py:1230(run_wsgi_app)
+      840    0.015    0.000    9.886    0.012 app.py:1529(__call__)
+      840    0.014    0.000    9.871    0.012 app.py:1479(wsgi_app)
+      840    0.010    0.000    9.079    0.011 app.py:904(full_dispatch_request)
+      840    0.013    0.000    8.923    0.011 app.py:879(dispatch_request)
+      840    0.114    0.000    8.884    0.011 auth.py:107(wrapper)
+      200    0.001    0.000    3.160    0.016 profile_vulnerabilities.py:131(<lambda>)
+      200    0.002    0.000    3.159    0.016 test.py:1168(post)
+      240    0.002    0.000    3.048    0.013 test.py:1163(get)
+      200    0.002    0.000    2.532    0.013 profile_vulnerabilities.py:135(<lambda>)
+      200    0.002    0.000    2.530    0.013 test.py:1173(put)
+     4360    2.348    0.001    2.348    0.001 {method 'execute' of 'sqlite3.Connection' objects}
+      200    0.002    0.000    2.260    0.011 profile_vulnerabilities.py:138(<lambda>)
+      200    0.002    0.000    2.258    0.011 test.py:1178(delete)
+     1680    0.037    0.000    1.898    0.001 database.py:8(get_db)
+      600    1.788    0.003    1.788    0.003 {method 'commit' of 'sqlite3.Connection' objects}
+      840    1.632    0.002    1.681    0.002 {built-in method _sqlite3.connect}
+      200    0.005    0.000    1.671    0.008 routes.py:336(create_vulnerability)
+       10    0.000    0.000    1.553    0.155 profile_vulnerabilities.py:113(<lambda>)
+      200    0.011    0.000    1.540    0.008 routes.py:225(insert_vulnerability)
+       10    0.108    0.011    1.436    0.144 routes.py:367(list_vulnerabilities)
+      200    0.011    0.000    1.131    0.006 routes.py:470(update_vulnerability)
+      200    0.001    0.000    0.990    0.005 profile_vulnerabilities.py:122(<lambda>)
+      200    0.004    0.000    0.908    0.005 routes.py:518(delete_vulnerability)
+      840    0.013    0.000    0.805    0.001 __init__.py:138(jsonify)
+
+
+         1458251 function calls (1450941 primitive calls) in 11.082 seconds
+
+   Ordered by: internal time
+   List reduced from 436 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     4360    2.348    0.001    2.348    0.001 {method 'execute' of 'sqlite3.Connection' objects}
+      600    1.788    0.003    1.788    0.003 {method 'commit' of 'sqlite3.Connection' objects}
+      840    1.632    0.002    1.681    0.002 {built-in method _sqlite3.connect}
+     1240    0.618    0.000    0.618    0.000 encoder.py:205(iterencode)
+       40    0.603    0.015    0.603    0.015 {method 'fetchall' of 'sqlite3.Cursor' objects}
+    57970    0.424    0.000    0.424    0.000 routes.py:86(_vulnerability)
+      840    0.246    0.000    0.246    0.000 {method 'close' of 'sqlite3.Connection' objects}
+      840    0.114    0.000    8.884    0.011 auth.py:107(wrapper)
+       10    0.108    0.011    1.436    0.144 routes.py:367(list_vulnerabilities)
+   155029    0.072    0.000    0.092    0.000 {built-in method builtins.isinstance}
+     3360    0.055    0.000    0.112    0.000 {built-in method builtins.any}
+   193200    0.054    0.000    0.054    0.000 api_jws.py:341(<genexpr>)
+      840    0.042    0.000    0.782    0.001 provider.py:189(response)
+28580/26900    0.041    0.000    0.055    0.000 {method 'encode' of 'str' objects}
+      840    0.041    0.000    0.162    0.000 test.py:671(get_environ)
+
+

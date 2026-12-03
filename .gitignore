@@ -25,3 +25,9 @@ docs/_build/
 Thumbs.db
 .vscode/
 .idea/
+
+# Sprint II build, coverage and profiling output
+target/
+.pybuilder/
+services/*/reports/
+*.prof
