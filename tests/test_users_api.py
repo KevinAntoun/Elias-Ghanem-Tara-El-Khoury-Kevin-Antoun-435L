@@ -83,3 +83,147 @@ def test_delete_admin_only_and_fk_protection(users_client, db, accounts, auth_he
     r = users_client.delete(f"/users/{uid}", headers=auth_headers["ADMIN"])
     assert r.status_code == 200
     assert db.execute("SELECT id FROM users WHERE id = ?", (uid,)).fetchone() is None
+
+
+# ============================================================
+# SPRINT II - Additional Users Service Tests
+# ============================================================
+
+from services.users import routes as users_routes
+import sqlite3
+
+
+@pytest.mark.parametrize(
+    "password, expected",
+    [
+        ("Abcdefg1", True),
+        ("Abcdef1", False),
+        ("Aa1" + "x" * 125, True),
+        ("Aa1" + "x" * 126, False),
+        ("abcdefgh1", False),
+        ("ABCDEFGH1", False),
+        ("Abcdefghi", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_sprint2_password_validation(password, expected):
+    assert users_routes._valid_password(password) == expected
+
+
+@pytest.mark.parametrize(
+    "email, expected",
+    [
+        ("employee@example.com", True),
+        ("employee.example.com", False),
+        ("employee@", False),
+        ("@example.com", False),
+        ("employee @example.com", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_sprint2_email_validation(email, expected):
+    assert users_routes._valid_email(email) == expected
+
+
+@pytest.mark.parametrize(
+    "username, expected_status",
+    [
+        ("ab", 400),
+        ("abc", 201),
+        ("a" * 30, 201),
+        ("a" * 31, 400),
+        ("invalid username", 400),
+        ("invalid@username", 400),
+    ],
+)
+def test_sprint2_username_boundaries(
+    users_client, username, expected_status
+):
+    response = users_client.post(
+        "/users/register",
+        json={**REGISTRATION, "username": username},
+    )
+
+    assert response.status_code == expected_status
+
+
+def test_sprint2_malformed_json(users_client):
+    response = users_client.post(
+        "/users/register",
+        data="{invalid json",
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["status"] == "error"
+
+
+def test_sprint2_last_admin_protection(
+    users_client, db, accounts, auth_headers
+):
+    admin_id = accounts["ADMIN"]
+
+    response = users_client.put(
+        f"/users/{admin_id}",
+        headers=auth_headers["ADMIN"],
+        json={"role": "EMPLOYEE"},
+    )
+
+    assert response.status_code == 409
+
+    record = db.execute(
+        "SELECT role FROM users WHERE id = ?",
+        (admin_id,),
+    ).fetchone()
+
+    assert record["role"] == "ADMIN"
+
+
+
+def test_sprint2_database_constraint_exception(db, accounts):
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(
+            """
+            INSERT INTO users
+            (full_name, username, email, password_hash,
+             department, role, account_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "Duplicate User",
+                "employee",
+                "duplicate@example.test",
+                "test-hash",
+                "IT",
+                "EMPLOYEE",
+                "Active",
+            ),
+        )
+
+    db.rollback()
+
+
+def test_sprint2_database_unavailable(
+    users_client, auth_headers, monkeypatch
+):
+    def unavailable_database():
+        raise sqlite3.OperationalError(
+            "Simulated database failure"
+        )
+
+    monkeypatch.setattr(
+        users_routes,
+        "get_db",
+        unavailable_database,
+    )
+
+    response = users_client.get(
+        "/users",
+        headers=auth_headers["ADMIN"],
+    )
+
+    assert response.status_code == 503
+    assert response.get_json()["status"] == "error"
+    assert "Simulated database failure" not in response.get_json()["message"]

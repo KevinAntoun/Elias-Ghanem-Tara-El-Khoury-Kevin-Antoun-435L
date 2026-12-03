@@ -78,3 +78,238 @@ def test_delete_and_fk_constraint(assets_client, db, accounts, asset_id, inciden
     assert assets_client.delete(f"/assets/{uid}", headers=auth_headers["ADMIN"]).status_code == 200
     assert db.execute("SELECT id FROM assets WHERE id = ?", (uid,)).fetchone() is None
     assert assets_client.delete("/assets/999999", headers=auth_headers["ADMIN"]).status_code == 404
+
+
+# ============================================================
+# SPRINT II - Additional Assets Service Tests
+# ============================================================
+
+import pytest
+import sqlite3
+
+
+@pytest.mark.parametrize(
+    "invalid_ip",
+    [
+        "256.0.0.1",
+        "192.168.1",
+        "192.168.1.256",
+        "invalid-ip",
+        "192.168.-1.1",
+    ],
+)
+def test_sprint2_invalid_ip_addresses(
+    assets_client, accounts, auth_headers, invalid_ip
+):
+    payload = body(accounts["EMPLOYEE"])
+    payload["ip_address"] = invalid_ip
+
+    response = assets_client.post(
+        "/assets",
+        headers=auth_headers["ADMIN"],
+        json=payload,
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("invalid_name", ["", "   ", None])
+def test_sprint2_invalid_asset_name(
+    assets_client, accounts, auth_headers, invalid_name
+):
+    payload = body(accounts["EMPLOYEE"])
+    payload["name"] = invalid_name
+
+    response = assets_client.post(
+        "/assets",
+        headers=auth_headers["ADMIN"],
+        json=payload,
+    )
+
+    assert response.status_code == 400
+
+
+def test_sprint2_malformed_json(assets_client, auth_headers):
+    response = assets_client.post(
+        "/assets",
+        headers=auth_headers["ADMIN"],
+        data="{invalid json",
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+
+
+def test_sprint2_invalid_authentication(assets_client):
+    response = assets_client.get(
+        "/assets",
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_sprint2_rejected_update_preserves_data(
+    assets_client, db, asset_id, auth_headers
+):
+    original = db.execute(
+        "SELECT criticality FROM assets WHERE id = ?",
+        (asset_id,),
+    ).fetchone()[0]
+
+    response = assets_client.put(
+        f"/assets/{asset_id}",
+        headers=auth_headers["ADMIN"],
+        json={"criticality": "INVALID"},
+    )
+
+    assert response.status_code == 400
+
+    current = db.execute(
+        "SELECT criticality FROM assets WHERE id = ?",
+        (asset_id,),
+    ).fetchone()[0]
+
+    assert current == original
+
+
+def test_sprint2_foreign_key_exception(
+    db, asset_id, incident_id
+):
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(
+            "DELETE FROM assets WHERE id = ?",
+            (asset_id,),
+        )
+        db.commit()
+
+    db.rollback()
+
+    assert db.execute(
+        "SELECT id FROM assets WHERE id = ?",
+        (asset_id,),
+    ).fetchone() is not None
+
+
+def test_sprint2_failed_deletion_preserves_asset(
+    assets_client, db, asset_id, incident_id, auth_headers
+):
+    response = assets_client.delete(
+        f"/assets/{asset_id}",
+        headers=auth_headers["ADMIN"],
+    )
+
+    assert response.status_code == 409
+
+    assert db.execute(
+        "SELECT id FROM assets WHERE id = ?",
+        (asset_id,),
+    ).fetchone() is not None
+
+    assert db.execute(
+        "SELECT affected_asset_id FROM incidents WHERE id = ?",
+        (incident_id,),
+    ).fetchone()[0] == asset_id
+
+
+
+from services.assets import routes as assets_routes
+from unittest.mock import Mock
+
+
+@pytest.mark.parametrize(
+    "length, expected_valid",
+    [
+        (255, True),
+        (256, False),
+    ],
+)
+def test_sprint2_asset_name_length(length, expected_valid):
+    cleaned, error = assets_routes._validate_fields(
+        {"name": "A" * length}
+    )
+
+    assert (error is None) == expected_valid
+
+
+@pytest.mark.parametrize(
+    "invalid_owner",
+    [0, -1, True, "1", None],
+)
+def test_sprint2_owner_id_validation(invalid_owner):
+    cleaned, error = assets_routes._validate_fields(
+        {"owner_id": invalid_owner}
+    )
+
+    assert cleaned is None
+    assert error == "owner_id must be a positive integer."
+
+
+def test_sprint2_normalization_and_defaults():
+    payload = {
+        "name": "  Test Server  ",
+        "asset_type": "Server",
+        "owner_id": 1,
+        "criticality": "High",
+        "ip_address": "2001:0db8:0000:0000:0000:0000:0000:0001",
+        "location": None,
+    }
+
+    cleaned, error = assets_routes._validate_fields(
+        payload,
+        creating=True,
+    )
+
+    assert error is None
+    assert cleaned["name"] == "Test Server"
+    assert cleaned["ip_address"] == "2001:db8::1"
+    assert cleaned["status"] == "Active"
+    assert cleaned["location"] is None
+
+
+def test_sprint2_unsupported_field():
+    cleaned, error = assets_routes._validate_fields(
+        {"unknown_field": "test"}
+    )
+
+    assert cleaned is None
+    assert "Unsupported field" in error
+
+
+def test_sprint2_database_failure_and_rollback(
+    assets_client, accounts, auth_headers, monkeypatch
+):
+    failed_connection = Mock()
+
+    failed_connection.execute.side_effect = (
+        sqlite3.DatabaseError("Simulated internal database error")
+    )
+
+    monkeypatch.setattr(
+        assets_routes,
+        "get_db",
+        lambda: failed_connection,
+    )
+
+    monkeypatch.setattr(
+        assets_routes,
+        "_owner_exists",
+        lambda conn, owner_id: True,
+    )
+
+    response = assets_client.post(
+        "/assets",
+        headers=auth_headers["ADMIN"],
+        json=body(accounts["EMPLOYEE"]),
+    )
+
+    assert response.status_code == 500
+    assert response.get_json()["status"] == "error"
+
+    assert "Simulated internal database error" not in (
+        response.get_json()["message"]
+    )
+
+    failed_connection.rollback.assert_called_once()
+    failed_connection.commit.assert_not_called()
+
