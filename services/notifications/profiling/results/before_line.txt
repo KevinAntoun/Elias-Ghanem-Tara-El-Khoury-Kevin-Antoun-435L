@@ -1,0 +1,205 @@
+Timer unit: 0.001 s
+
+Total time: 0.140651 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\notifications\routes.py
+Function: list_user_notifications at line 209
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   209                                           @bp.get("/user/<int:user_id>")
+   210                                           @require_roles("ADMIN", "ANALYST", "EMPLOYEE", "AUDITOR")
+   211                                           def list_user_notifications(user_id):
+   212                                               """GET /notifications/user/<user_id>: a user's notification history.
+   213                                           
+   214                                               Author: Elias Ghanem.
+   215                                           
+   216                                               Returns every notification for the user, newest first. Analysts and
+   217                                               employees may only request their own history. An existing user with no
+   218                                               notifications gets an empty list. Returns 200, 401, 403, 404 or 500.
+   219                                               """
+   220        20          0.2      0.0      0.1      if _owner_only() and user_id != current_user()["id"]:
+   221                                                   return _error("You can only view your own notifications.", 403)
+   222                                           
+   223        20          0.2      0.0      0.1      db = get_db()
+   224        20          0.0      0.0      0.0      try:
+   225        20          1.3      0.1      0.9          exists = (db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone()
+   226        20          0.3      0.0      0.2                    if use_local_references() else lookup_user(user_id))
+   227        20          0.0      0.0      0.0          if exists is None:
+   228                                                       return _error("User not found.", 404)
+   229        60         83.0      1.4     59.0          rows = db.execute(
+   230        20          0.0      0.0      0.0              SELECT_SQL + " WHERE user_id = ?" + NEWEST_FIRST, (user_id,)
+   231        20         18.2      0.9     13.0          ).fetchall()
+   232                                               except sqlite3.DatabaseError:
+   233                                                   return _error("Unable to retrieve notifications.", 500)
+   234                                           
+   235        20         17.0      0.8     12.1      notifications = [_notification(row) for row in rows]
+   236        60         20.3      0.3     14.5      return jsonify({
+   237        20          0.0      0.0      0.0          "status": "success",
+   238        20          0.0      0.0      0.0          "user_id": user_id,
+   239        20          0.0      0.0      0.0          "count": len(notifications),
+   240        20          0.0      0.0      0.0          "notifications": notifications,
+   241        20          0.0      0.0      0.0      }), 200
+
+Total time: 0.237721 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\notifications\routes.py
+Function: search_notifications at line 244
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   244                                           @bp.get("/search")
+   245                                           @require_roles("ADMIN", "ANALYST", "AUDITOR")
+   246                                           def search_notifications():
+   247                                               """GET /notifications/search: filter by user, type, severity and status.
+   248                                           
+   249                                               Author: Elias Ghanem.
+   250                                           
+   251                                               Query names: user_id, notification_type, severity, status. All filters
+   252                                               are exact matches combined with AND, and at least one is required.
+   253                                               Analysts only see their own notifications. Returns 200 (possibly with an
+   254                                               empty list), 400, 401, 403 or 500.
+   255                                               """
+   256        20          1.6      0.1      0.7      supplied = request.args.to_dict(flat=False)
+   257        20          0.0      0.0      0.0      if not supplied:
+   258                                                   return _error("At least one search filter is required.", 400)
+   259        20          0.0      0.0      0.0      unknown = set(supplied) - SEARCH_FIELDS
+   260        20          0.0      0.0      0.0      if unknown:
+   261                                                   return _error("Unsupported filter(s): " + ", ".join(sorted(unknown)), 400)
+   262                                           
+   263        20          0.0      0.0      0.0      clauses = []
+   264        20          0.0      0.0      0.0      params = []
+   265        50          0.0      0.0      0.0      for name, values in supplied.items():
+   266        30          0.0      0.0      0.0          if len(values) != 1 or not values[0].strip():
+   267                                                       return _error(f"{name} must be provided exactly once and not be empty.", 400)
+   268        30          0.0      0.0      0.0          value = values[0].strip()
+   269        30          0.0      0.0      0.0          if name == "user_id":
+   270                                                       if not re.fullmatch(r"[0-9]+", value) or int(value) <= 0:
+   271                                                           return _error("user_id must be a positive integer.", 400)
+   272                                                       if _owner_only() and int(value) != current_user()["id"]:
+   273                                                           return _error("You can only search your own notifications.", 403)
+   274                                                       clauses.append("user_id = ?")
+   275                                                       params.append(int(value))
+   276        30          0.0      0.0      0.0          elif name == "notification_type":
+   277        10          0.0      0.0      0.0              if value not in NOTIFICATION_TYPES:
+   278                                                           return _error(
+   279                                                               "notification_type must be one of: " + ", ".join(NOTIFICATION_TYPES) + ".",
+   280                                                               400,
+   281                                                           )
+   282        10          0.0      0.0      0.0              clauses.append("notification_type = ?")
+   283        10          0.0      0.0      0.0              params.append(value)
+   284        20          0.0      0.0      0.0          elif name == "severity":
+   285        10          0.0      0.0      0.0              if value not in SEVERITIES:
+   286                                                           return _error("severity must be one of: " + ", ".join(SEVERITIES) + ".", 400)
+   287        10          0.0      0.0      0.0              clauses.append("severity = ?")
+   288        10          0.0      0.0      0.0              params.append(value)
+   289        10          0.0      0.0      0.0          elif name == "status":
+   290        10          0.0      0.0      0.0              if value not in STATUSES:
+   291                                                           return _error("status must be one of: " + ", ".join(STATUSES) + ".", 400)
+   292        10          0.0      0.0      0.0              clauses.append("status = ?")
+   293        10          0.0      0.0      0.0              params.append(value)
+   294                                           
+   295        20          0.2      0.0      0.1      if _owner_only() and "user_id" not in supplied:
+   296        10          0.0      0.0      0.0          clauses.append("user_id = ?")
+   297        10          0.0      0.0      0.0          params.append(current_user()["id"])
+   298                                           
+   299        20          0.0      0.0      0.0      try:
+   300        60         96.0      1.6     40.4          rows = get_db().execute(
+   301        20          0.0      0.0      0.0              SELECT_SQL + " WHERE " + " AND ".join(clauses) + NEWEST_FIRST, params
+   302        20         46.4      2.3     19.5          ).fetchall()
+   303                                               except sqlite3.DatabaseError:
+   304                                                   return _error("Unable to search notifications.", 500)
+   305                                           
+   306        20         39.9      2.0     16.8      notifications = [_notification(row) for row in rows]
+   307        60         53.3      0.9     22.4      return jsonify({
+   308        20          0.0      0.0      0.0          "status": "success",
+   309        20          0.0      0.0      0.0          "count": len(notifications),
+   310        20          0.0      0.0      0.0          "notifications": notifications,
+   311        20          0.0      0.0      0.0      }), 200
+
+Total time: 0.53757 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\notifications\routes.py
+Function: mark_notification_read at line 335
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   335                                           @bp.put("/<int:notification_id>/read")
+   336                                           @require_roles("ADMIN", "ANALYST", "EMPLOYEE")
+   337                                           def mark_notification_read(notification_id):
+   338                                               """PUT /notifications/<id>/read: mark a notification as read.
+   339                                           
+   340                                               Author: Elias Ghanem.
+   341                                           
+   342                                               Sets the status to Read and records the read date. The request is
+   343                                               idempotent: marking an already-read notification returns 200 and keeps
+   344                                               the original read date. Analysts and employees may only mark their own
+   345                                               notifications. No request body is needed.
+   346                                               Returns 200, 401, 403, 404 or 500.
+   347                                               """
+   348       200          3.0      0.0      0.6      db = get_db()
+   349       200          0.1      0.0      0.0      try:
+   350       200         19.1      0.1      3.5          row = _fetch(db, notification_id)
+   351       200          0.1      0.0      0.0          if row is None:
+   352                                                       return _error("Notification not found.", 404)
+   353       200          2.5      0.0      0.5          if not _may_access(row):
+   354                                                       return _error("You can only mark your own notifications as read.", 403)
+   355                                           
+   356       200          0.2      0.0      0.0          already_read = row["status"] == "Read"
+   357       200          0.1      0.0      0.0          if not already_read:
+   358       400        124.2      0.3     23.1              db.execute(
+   359       200          0.1      0.0      0.0                  "UPDATE notifications SET status = 'Read', read_at = ? "
+   360                                                           "WHERE id = ? AND status = 'Unread'",
+   361       200          7.2      0.0      1.3                  (_utc_now(), notification_id),
+   362                                                       )
+   363       200        317.4      1.6     59.0              db.commit()
+   364       200         26.8      0.1      5.0              row = _fetch(db, notification_id)
+   365                                               except sqlite3.DatabaseError:
+   366                                                   db.rollback()
+   367                                                   return _error("Unable to update notification.", 500)
+   368                                           
+   369       600         33.7      0.1      6.3      return jsonify({
+   370       200          0.2      0.0      0.0          "status": "success",
+   371                                                   "message": (
+   372       200          0.1      0.0      0.0              "Notification was already marked as read." if already_read
+   373       200          0.1      0.0      0.0              else "Notification marked as read."
+   374                                                   ),
+   375       200          2.5      0.0      0.5          "notification": _notification(row),
+   376       200          0.1      0.0      0.0      }), 200
+
+Total time: 0.583999 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\notifications\routes.py
+Function: insert_notification at line 157
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   157                                           def insert_notification(db, data):
+   158                                               """Validate the body, check the recipient and insert an Unread notification."""
+   159       200          5.4      0.0      0.9      notification = validate_new_notification(data)
+   160                                           
+   161       600         18.7      0.0      3.2      recipient = (db.execute(
+   162       200          0.1      0.0      0.0          "SELECT account_status FROM users WHERE id = ?", (notification["user_id"],)
+   163       400          4.1      0.0      0.7      ).fetchone() if use_local_references() else lookup_user(notification["user_id"]))
+   164       200          0.2      0.0      0.0      if recipient is None or recipient["account_status"] != "Active":
+   165                                                   raise ValueError("user_id does not identify an existing active user.")
+   166                                           
+   167       200          0.4      0.0      0.1      columns = list(notification)
+   168       200          0.1      0.0      0.0      try:
+   169       400        151.1      0.4     25.9          cursor = db.execute(
+   170       400          0.5      0.0      0.1              f"INSERT INTO notifications ({', '.join(columns)}, status, read_at) "
+   171       200          1.6      0.0      0.3              f"VALUES ({', '.join('?' for _ in columns)}, 'Unread', NULL)",
+   172       200          0.4      0.0      0.1              [notification[column] for column in columns],
+   173                                                   )
+   174       200        361.1      1.8     61.8          db.commit()
+   175                                               except sqlite3.DatabaseError:
+   176                                                   db.rollback()
+   177                                                   raise
+   178       200         40.5      0.2      6.9      return _notification(_fetch(db, cursor.lastrowid))
+
+Total time: 0.0473014 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\notifications\routes.py
+Function: _notification at line 81
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+    81                                           def _notification(row):
+    82                                               """Convert a database row into the API's notification representation."""
+    83     33380         47.3      0.0    100.0      return {column: row[column] for column in NOTIFICATION_COLUMNS}
+

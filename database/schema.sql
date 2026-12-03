@@ -107,6 +107,11 @@ CREATE TABLE IF NOT EXISTS notifications (
     read_at TEXT
 );
 
+-- Sprint II (Elias Ghanem, Service 8): a user's notification history is read
+-- newest first; this index returns those rows already in order.
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+    ON notifications(user_id, created_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS playbooks (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
