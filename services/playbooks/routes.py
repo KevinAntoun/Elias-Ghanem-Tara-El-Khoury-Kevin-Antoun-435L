@@ -64,6 +64,22 @@ PLAYBOOK_SELECT_SQL = (
     "WHERE r.playbook_id = p.id AND r.status = 'Completed') AS completed_count "
     "FROM playbooks p LEFT JOIN users u ON u.id = p.created_by"
 )
+# Listing every playbook counts all actions in one grouped pass instead of
+# running two correlated COUNT subqueries per playbook.
+PLAYBOOK_LIST_SQL = (
+    "SELECT p.id, p.name, p.description, p.incident_category, p.severity, "
+    "p.created_by, p.created_at, u.username AS created_by_username, "
+    "COALESCE(c.action_count, 0) AS action_count, "
+    "COALESCE(c.completed_count, 0) AS completed_count "
+    "FROM playbooks p LEFT JOIN users u ON u.id = p.created_by "
+    "LEFT JOIN (SELECT playbook_id, COUNT(*) AS action_count, "
+    "SUM(status = 'Completed') AS completed_count "
+    "FROM response_actions GROUP BY playbook_id) c ON c.playbook_id = p.id"
+)
+PLAYBOOK_COLUMNS = (
+    "id", "name", "description", "incident_category", "severity", "created_by",
+    "created_at", "created_by_username", "action_count", "completed_count",
+)
 ACTION_SELECT_SQL = (
     "SELECT r.id, r.playbook_id, r.description, r.step_number, r.status, "
     "r.assigned_user_id, r.completion_date, u.username AS assigned_username, "
@@ -150,36 +166,36 @@ def _severity(value):
 
 
 def _playbook(row):
-    """Convert a playbook row into the API's playbook representation."""
-    return {
-        "id": row["id"],
-        "name": row["name"],
-        "description": row["description"],
-        "incident_category": row["incident_category"],
-        "severity": row["severity"],
-        "created_by": row["created_by"],
-        "created_by_username": row["created_by_username"],
-        "created_at": row["created_at"],
-        "action_count": row["action_count"],
-        "completed_count": row["completed_count"],
-    }
+    """Convert a playbook row into the API's playbook representation.
+
+    Values are read by position (the column order of the playbook queries),
+    which is cheaper than one name lookup per column on long lists.
+    """
+    return dict(zip(PLAYBOOK_COLUMNS, row))
 
 
 def _action(row):
-    """Convert a response action row into the API's representation."""
+    """Convert a response action row into the API's representation.
+
+    Columns follow ACTION_SELECT_SQL: id, playbook_id, description,
+    step_number, status, assigned_user_id, completion_date,
+    assigned_username, assigned_role.
+    """
+    (action_id, playbook_id, description, step_number, status,
+     assigned_user_id, completion_date, assigned_username, assigned_role) = row
     return {
-        "id": row["id"],
-        "playbook_id": row["playbook_id"],
-        "description": row["description"],
-        "step_number": row["step_number"],
-        "status": row["status"],
-        "assigned_user_id": row["assigned_user_id"],
-        "assigned_user": None if row["assigned_username"] is None else {
-            "id": row["assigned_user_id"],
-            "username": row["assigned_username"],
-            "role": row["assigned_role"],
+        "id": action_id,
+        "playbook_id": playbook_id,
+        "description": description,
+        "step_number": step_number,
+        "status": status,
+        "assigned_user_id": assigned_user_id,
+        "assigned_user": None if assigned_username is None else {
+            "id": assigned_user_id,
+            "username": assigned_username,
+            "role": assigned_role,
         },
-        "completion_date": row["completion_date"],
+        "completion_date": completion_date,
     }
 
 
@@ -479,7 +495,7 @@ def list_playbooks():
     Returns 200, 401, 403 or 500.
     """
     try:
-        rows = get_db().execute(PLAYBOOK_SELECT_SQL + " ORDER BY p.id DESC").fetchall()
+        rows = get_db().execute(PLAYBOOK_LIST_SQL + " ORDER BY p.id DESC").fetchall()
     except sqlite3.DatabaseError:
         return _error("Unable to retrieve playbooks.", 500)
 

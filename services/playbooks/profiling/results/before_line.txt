@@ -1,0 +1,283 @@
+Timer unit: 0.001 s
+
+Total time: 0.760078 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: list_playbooks at line 471
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   471                                           @bp.get("")
+   472                                           @require_roles("ADMIN", "ANALYST", "AUDITOR")
+   473                                           def list_playbooks():
+   474                                               """GET /playbooks: list every playbook with its action counts.
+   475                                           
+   476                                               Author: Elias Ghanem.
+   477                                           
+   478                                               Each playbook includes action_count and completed_count.
+   479                                               Returns 200, 401, 403 or 500.
+   480                                               """
+   481        10          0.0      0.0      0.0      try:
+   482        10        282.1     28.2     37.1          rows = get_db().execute(PLAYBOOK_SELECT_SQL + " ORDER BY p.id DESC").fetchall()
+   483                                               except sqlite3.DatabaseError:
+   484                                                   return _error("Unable to retrieve playbooks.", 500)
+   485                                           
+   486        10        325.5     32.5     42.8      playbooks = [_playbook(row) for row in rows]
+   487        30        152.4      5.1     20.1      return jsonify({
+   488        10          0.0      0.0      0.0          "status": "success",
+   489        10          0.0      0.0      0.0          "count": len(playbooks),
+   490        10          0.0      0.0      0.0          "playbooks": playbooks,
+   491        10          0.0      0.0      0.0      }), 200
+
+Total time: 1.18033 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: update_action_status at line 547
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   547                                           @actions_bp.put("/<int:action_id>/status")
+   548                                           @require_roles("ADMIN", "ANALYST")
+   549                                           def update_action_status(action_id):
+   550                                               """PUT /actions/<id>/status: progress a response action (ADMIN or ANALYST).
+   551                                           
+   552                                               Author: Elias Ghanem.
+   553                                           
+   554                                               Editable fields: status, assigned_user_id and completion_date. Status
+   555                                               may only advance one stage (Pending -> In Progress -> Completed), and
+   556                                               only after every lower-numbered step in the playbook is Completed.
+   557                                               Completing an action records its completion date automatically unless
+   558                                               one is supplied. Completed actions are read-only.
+   559                                               Returns 200, 400, 401, 403, 404, 409 or 500.
+   560                                               """
+   561       200          6.4      0.0      0.5      db = get_db()
+   562       200          0.2      0.0      0.0      try:
+   563       200         88.3      0.4      7.5          changes = validate_status_update(_json_object())
+   564       200         59.7      0.3      5.1          _begin(db)
+   565       200          0.2      0.0      0.0          try:
+   566       200         25.0      0.1      2.1              row = _fetch_action(db, action_id)
+   567       200          0.2      0.0      0.0              if row is None:
+   568                                                           raise NotFound("Response action not found.")
+   569       200         33.9      0.2      2.9              updates = apply_status_rules(db, row, changes)
+   570       200          0.2      0.0      0.0              if updates:
+   571                                                           # Every column comes from the fixed STATUS_UPDATE_FIELDS allowlist.
+   572       200          3.8      0.0      0.3                  assignments = ", ".join(f"{column} = ?" for column in updates)
+   573       400        256.9      0.6     21.8                  db.execute(
+   574       200          0.3      0.0      0.0                      f"UPDATE response_actions SET {assignments} WHERE id = ?",
+   575       200          0.7      0.0      0.1                      [*updates.values(), action_id],
+   576                                                           )
+   577       200        596.3      3.0     50.5              db.commit()
+   578                                                   except BaseException:
+   579                                                       db.rollback()
+   580                                                       raise
+   581       200         39.3      0.2      3.3          row = _fetch_action(db, action_id)
+   582                                               except NotFound as exc:
+   583                                                   return _error(str(exc), 404)
+   584                                               except PlaybookConflict as exc:
+   585                                                   return _error(str(exc), 409)
+   586                                               except ValueError as exc:
+   587                                                   return _error(str(exc), 400)
+   588                                               except sqlite3.DatabaseError:
+   589                                                   return _error("Unable to update response action.", 500)
+   590                                           
+   591       600         61.0      0.1      5.2      return jsonify({
+   592       200          0.3      0.0      0.0          "status": "success",
+   593       200          0.2      0.0      0.0          "message": "Response action updated successfully.",
+   594       200          7.2      0.0      0.6          "action": _action(row),
+   595       200          0.2      0.0      0.0      }), 200
+
+Total time: 0.511588 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: delete_playbook at line 598
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   598                                           @bp.delete("/<int:playbook_id>")
+   599                                           @require_roles("ADMIN")
+   600                                           def delete_playbook(playbook_id):
+   601                                               """DELETE /playbooks/<id>: delete a playbook and its actions (ADMIN only).
+   602                                           
+   603                                               Author: Elias Ghanem.
+   604                                           
+   605                                               The playbook and all of its response actions are removed in one
+   606                                               transaction. Returns 200, 401, 403, 404 or 500.
+   607                                               """
+   608       100          3.1      0.0      0.6      db = get_db()
+   609       100          0.1      0.0      0.0      try:
+   610       100         16.6      0.2      3.2          _begin(db)
+   611       100          0.1      0.0      0.0          try:
+   612       300        146.9      0.5     28.7              actions = db.execute(
+   613       100          0.1      0.0      0.0                  "DELETE FROM response_actions WHERE playbook_id = ?", (playbook_id,)
+   614       100          0.4      0.0      0.1              ).rowcount
+   615       100         17.0      0.2      3.3              if db.execute("DELETE FROM playbooks WHERE id = ?", (playbook_id,)).rowcount == 0:
+   616                                                           db.rollback()
+   617                                                           return _error("Playbook not found.", 404)
+   618       100        297.8      3.0     58.2              db.commit()
+   619                                                   except BaseException:
+   620                                                       db.rollback()
+   621                                                       raise
+   622                                               except sqlite3.DatabaseError:
+   623                                                   return _error("Unable to delete playbook.", 500)
+   624                                           
+   625       300         29.2      0.1      5.7      return jsonify({
+   626       100          0.1      0.0      0.0          "status": "success",
+   627       100          0.1      0.0      0.0          "message": "Playbook deleted successfully.",
+   628       100          0.1      0.0      0.0          "deleted_id": playbook_id,
+   629       100          0.0      0.0      0.0          "deleted_actions": actions,
+   630       100          0.1      0.0      0.0      }), 200
+
+Total time: 0.349621 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: _playbook_with_actions at line 196
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   196                                           def _playbook_with_actions(db, playbook_id):
+   197                                               """Return the complete playbook with its actions ordered by step, or None."""
+   198       300        163.3      0.5     46.7      row = _fetch_playbook(db, playbook_id)
+   199       300          0.6      0.0      0.2      if row is None:
+   200                                                   return None
+   201       300         13.8      0.0      4.0      playbook = _playbook(row)
+   202       900        104.8      0.1     30.0      actions = db.execute(
+   203       300          1.7      0.0      0.5          ACTION_SELECT_SQL + " WHERE r.playbook_id = ? ORDER BY r.step_number",
+   204       300          0.3      0.0      0.1          (playbook_id,),
+   205       300         22.5      0.1      6.4      ).fetchall()
+   206       300         41.9      0.1     12.0      playbook["actions"] = [_action(action) for action in actions]
+   207       300          0.7      0.0      0.2      return playbook
+
+Total time: 0.855511 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: insert_playbook at line 295
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   295                                           def insert_playbook(db, data, creator_id):
+   296                                               """Validate and insert a playbook (and any initial actions) atomically."""
+   297       100         13.2      0.1      1.5      playbook, actions = validate_new_playbook(data)
+   298       100         23.1      0.2      2.7      _begin(db)
+   299       100          0.1      0.0      0.0      try:
+   300       300        136.5      0.5     16.0          if db.execute(
+   301       100          0.1      0.0      0.0              "SELECT 1 FROM playbooks WHERE lower(name) = lower(?)", (playbook["name"],)
+   302       100          0.3      0.0      0.0          ).fetchone() is not None:
+   303                                                       raise PlaybookConflict("A playbook with this name already exists.")
+   304       300          0.3      0.0      0.0          for action in actions:
+   305       200         12.0      0.1      1.4              _check_assignee(db, action["assigned_user_id"])
+   306       200        155.7      0.8     18.2          cursor = db.execute(
+   307       100          0.1      0.0      0.0              """INSERT INTO playbooks
+   308                                                          (name, description, incident_category, severity, created_by)
+   309                                                          VALUES (?, ?, ?, ?, ?)""",
+   310       200          0.2      0.0      0.0              (playbook["name"], playbook["description"], playbook["incident_category"],
+   311       100          0.1      0.0      0.0               playbook["severity"], creator_id),
+   312                                                   )
+   313       100          0.5      0.0      0.1          playbook_id = cursor.lastrowid
+   314       300          0.5      0.0      0.1          for action in actions:
+   315       200         30.7      0.2      3.6              _insert_action(db, playbook_id, action)
+   316       100        383.9      3.8     44.9          db.commit()
+   317                                               except BaseException:
+   318                                                   db.rollback()
+   319                                                   raise
+   320       100         98.0      1.0     11.5      return _playbook_with_actions(db, playbook_id)
+
+Total time: 0.0298002 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: apply_status_rules at line 383
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   383                                           def apply_status_rules(db, row, changes):
+   384                                               """Apply lifecycle, ordering and completion rules to validated changes.
+   385                                           
+   386                                               Returns the column values to write. Raises PlaybookConflict when the
+   387                                               change is invalid for the action's current state or step order, and
+   388                                               ValueError when the assignee or completion date is invalid.
+   389                                               """
+   390       200          0.6      0.0      2.0      current_status = row["status"]
+   391       200          0.3      0.0      0.9      if current_status == "Completed":
+   392                                                   raise PlaybookConflict("Completed actions are read-only.")
+   393                                           
+   394       200          0.2      0.0      0.7      updates = {}
+   395       200          0.3      0.0      0.9      new_status = changes.get("status", current_status)
+   396       200          0.1      0.0      0.4      if new_status != current_status:
+   397       200          0.6      0.0      2.0          allowed = ACTION_LIFECYCLE[ACTION_LIFECYCLE.index(current_status) + 1]
+   398       200          0.3      0.0      0.9          if new_status != allowed:
+   399                                                       raise PlaybookConflict(
+   400                                                           f"Invalid status transition from {current_status} to {new_status}. "
+   401                                                           f"The next allowed status is {allowed}."
+   402                                                       )
+   403       600         15.6      0.0     52.5          unfinished = db.execute(
+   404       200          0.2      0.0      0.7              """SELECT step_number FROM response_actions
+   405                                                          WHERE playbook_id = ? AND step_number < ? AND status != 'Completed'
+   406                                                          ORDER BY step_number""",
+   407       200          0.4      0.0      1.3              (row["playbook_id"], row["step_number"]),
+   408       200          0.8      0.0      2.8          ).fetchall()
+   409       200          0.2      0.0      0.7          if unfinished:
+   410                                                       steps = ", ".join(str(step["step_number"]) for step in unfinished)
+   411                                                       raise PlaybookConflict(
+   412                                                           f"Earlier step(s) {steps} must be Completed before step "
+   413                                                           f"{row['step_number']} can move to {new_status}."
+   414                                                       )
+   415       200          0.2      0.0      0.6          updates["status"] = new_status
+   416                                           
+   417       200          0.2      0.0      0.8      if "assigned_user_id" in changes:
+   418                                                   _check_assignee(db, changes["assigned_user_id"])
+   419                                                   updates["assigned_user_id"] = changes["assigned_user_id"]
+   420                                           
+   421       200          0.2      0.0      0.6      if "completion_date" in changes:
+   422                                                   if new_status != "Completed":
+   423                                                       raise PlaybookConflict(
+   424                                                           "completion_date can only be set when the action is Completed."
+   425                                                       )
+   426                                                   completed_at = changes["completion_date"]
+   427                                                   created = db.execute(
+   428                                                       "SELECT created_at FROM playbooks WHERE id = ?", (row["playbook_id"],)
+   429                                                   ).fetchone()
+   430                                                   created_at = _parse_timestamp(created["created_at"], "created_at")
+   431                                                   if completed_at.date() < created_at.date():
+   432                                                       raise ValueError("completion_date cannot be before the playbook's creation date.")
+   433                                                   updates["completion_date"] = _format_timestamp(completed_at)
+   434       200          0.2      0.0      0.6      elif new_status == "Completed":
+   435       100          8.5      0.1     28.5          updates["completion_date"] = _utc_now()
+   436       200          0.9      0.0      3.1      return updates
+
+Total time: 0.246598 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: _playbook at line 152
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   152                                           def _playbook(row):
+   153                                               """Convert a playbook row into the API's playbook representation."""
+   154     20300         40.4      0.0     16.4      return {
+   155     20300         19.9      0.0      8.1          "id": row["id"],
+   156     20300         17.3      0.0      7.0          "name": row["name"],
+   157     20300         18.9      0.0      7.7          "description": row["description"],
+   158     20300         18.1      0.0      7.3          "incident_category": row["incident_category"],
+   159     20300         22.0      0.0      8.9          "severity": row["severity"],
+   160     20300         25.3      0.0     10.3          "created_by": row["created_by"],
+   161     20300         21.8      0.0      8.8          "created_by_username": row["created_by_username"],
+   162     20300         20.4      0.0      8.3          "created_at": row["created_at"],
+   163     20300         21.1      0.0      8.6          "action_count": row["action_count"],
+   164     20300         21.5      0.0      8.7          "completed_count": row["completed_count"],
+   165                                               }
+
+Total time: 0.0334321 s
+File: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\playbooks\routes.py
+Function: _action at line 168
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   168                                           def _action(row):
+   169                                               """Convert a response action row into the API's representation."""
+   170      2100          6.0      0.0     18.0      return {
+   171      2100          3.9      0.0     11.6          "id": row["id"],
+   172      2100          2.3      0.0      6.9          "playbook_id": row["playbook_id"],
+   173      2100          2.6      0.0      7.7          "description": row["description"],
+   174      2100          2.2      0.0      6.4          "step_number": row["step_number"],
+   175      2100          2.1      0.0      6.3          "status": row["status"],
+   176      2100          2.1      0.0      6.2          "assigned_user_id": row["assigned_user_id"],
+   177      3472          5.3      0.0     15.8          "assigned_user": None if row["assigned_username"] is None else {
+   178      1372          1.7      0.0      5.0              "id": row["assigned_user_id"],
+   179      1372          1.6      0.0      4.7              "username": row["assigned_username"],
+   180      1372          1.5      0.0      4.6              "role": row["assigned_role"],
+   181                                                   },
+   182      2100          2.2      0.0      6.7          "completion_date": row["completion_date"],
+   183                                               }
+

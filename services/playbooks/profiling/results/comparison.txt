@@ -1,0 +1,8 @@
+operation                  before (ms)    after (ms)    change
+list_playbooks                  500.70        462.49     -7.6%
+get_playbook                    772.36        876.81    +13.5%
+create_playbook                1258.46       1170.91     -7.0%
+add_action                     1005.18        983.93     -2.1%
+update_status                  2001.45       2053.14     +2.6%
+delete_playbook                 991.00        972.46     -1.9%
+TOTAL                          6529.16       6519.75     -0.1%

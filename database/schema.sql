@@ -133,6 +133,11 @@ CREATE TABLE IF NOT EXISTS response_actions (
     UNIQUE(playbook_id, step_number)
 );
 
+-- Sprint II (Elias Ghanem, Service 9): playbook names are unique ignoring
+-- case; this expression index serves the lower(name) duplicate check.
+CREATE INDEX IF NOT EXISTS idx_playbooks_name_lower
+    ON playbooks(lower(name));
+
 -- NEXT: agree on CHECK constraints for roles, severities, account statuses,
 -- incident/vulnerability state machines and delete policies. State transitions
 -- require explicit service-layer logic; SQL enums alone are insufficient.
