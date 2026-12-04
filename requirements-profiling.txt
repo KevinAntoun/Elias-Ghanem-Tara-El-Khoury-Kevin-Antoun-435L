@@ -1,0 +1,4 @@
+line_profiler==5.1.0
+memory_profiler==0.61.0
+coverage==7.18.0
+pytest-cov==7.1.0

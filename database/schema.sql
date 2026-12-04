@@ -148,3 +148,17 @@ CREATE INDEX IF NOT EXISTS idx_playbooks_name_lower
 -- NEXT: agree on CHECK constraints for roles, severities, account statuses,
 -- incident/vulnerability state machines and delete policies. State transitions
 -- require explicit service-layer logic; SQL enums alone are insufficient.
+
+
+-- ============================================================
+-- SPRINT II - Performance Optimizations
+-- Responsible student: Tara El Khoury
+-- ============================================================
+
+-- Assets: optimize filtering by criticality.
+CREATE INDEX IF NOT EXISTS idx_assets_criticality
+ON assets (criticality);
+
+-- Incidents: optimize investigation note retrieval.
+CREATE INDEX IF NOT EXISTS idx_notes_incident_id
+ON investigation_notes (incident_id);

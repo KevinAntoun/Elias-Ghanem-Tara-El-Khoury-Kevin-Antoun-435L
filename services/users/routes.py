@@ -13,11 +13,19 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from shared.auth import ROLES, create_access_token, current_user, require_roles
 from shared.database import get_db
+from shared.service_errors import database_error_response
 from dotenv import load_dotenv
+
+from os import getenv
+from math import ceil
+from time import monotonic
+from threading import Lock
+from flask import current_app
 
 load_dotenv()
 
 bp = Blueprint("users", __name__, url_prefix="/users")
+bp.register_error_handler(sqlite3.DatabaseError, database_error_response)
 
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,30}$")
@@ -105,16 +113,86 @@ def register_user():
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Username or email already exists.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
 
     return jsonify({"status": "success", "message": "User registered.", "user": _safe_user(user)}), 201
+
+
+# Sprint II - Login rate limiting
+# Responsible student: Tara El Khoury
+
+_login_limit_lock = Lock()
+
+
+def _check_login_rate_limit():
+    limit = int(current_app.config.get(
+        "LOGIN_RATE_LIMIT",
+        getenv("LOGIN_RATE_LIMIT", "5")
+    ))
+
+    window = int(current_app.config.get(
+        "LOGIN_RATE_WINDOW",
+        getenv("LOGIN_RATE_WINDOW", "60")
+    ))
+
+    if limit <= 0 or window <= 0:
+        raise ValueError("Invalid login rate limit configuration.")
+
+    ip = request.remote_addr or "unknown"
+
+    with _login_limit_lock:
+        now = monotonic()
+
+        attempts = current_app.extensions.setdefault(
+            "tara_login_windows", {}
+        )
+
+        # Bound memory consumption and remove expired entries.
+        if len(attempts) >= 10000:
+            expired = [
+                key for key, value in attempts.items()
+                if value[1] <= now
+            ]
+
+            for key in expired:
+                del attempts[key]
+
+        count, expiry = attempts.get(
+            ip, (0, now + window)
+        )
+
+        if now >= expiry:
+            count, expiry = 0, now + window
+
+        if count >= limit or (
+            ip not in attempts and len(attempts) >= 10000
+        ):
+            response = jsonify({
+                "status": "error",
+                "message": "Too many login attempts. Try again later."
+            })
+
+            response.headers["Retry-After"] = str(
+                max(1, ceil(expiry - now))
+            )
+
+            return response, 429
+
+        attempts[ip] = (count + 1, expiry)
+
+    return None
+
 
 
 @bp.post("/login")
 def login_user():
     """Verify credentials and issue a shared JWT for active users (200)."""
+    rate_limit_response = _check_login_rate_limit()
+
+    if rate_limit_response is not None:
+        return rate_limit_response
     data = _json_object()
     if data is None:
         return _error("A JSON object is required.", 400)
@@ -131,8 +209,8 @@ def login_user():
                FROM users WHERE username = ? OR email = ?""",
             (identifier, identifier.lower()),
         ).fetchone()
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
 
     # Same response for unknown users and wrong passwords.
     if user is None or not check_password_hash(user["password_hash"], password):
@@ -155,9 +233,9 @@ def login_user():
             (user["id"],),
         )
         conn.commit()
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
 
     return jsonify({
         "status": "success", "message": "Login successful.",
@@ -171,12 +249,27 @@ def login_user():
 def list_users():
     """List safe profile fields for administrators and auditors (200)."""
     try:
-        rows = get_db().execute(
-            f"SELECT {', '.join(_PUBLIC_USER_FIELDS)} FROM users ORDER BY id"
-        ).fetchall()
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
-    return jsonify({"status": "success", "users": [_safe_user(row) for row in rows]}), 200
+        cursor = get_db().execute(
+            f"SELECT {', '.join(_PUBLIC_USER_FIELDS)} "
+            "FROM users ORDER BY id"
+        )
+
+        # Sprint II optimization: avoid repeated named
+        # lookups on SQLite Row objects.
+        cursor.row_factory = None
+
+        users = [
+            dict(zip(_PUBLIC_USER_FIELDS, row))
+            for row in cursor.fetchall()
+        ]
+
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
+
+    return jsonify({
+        "status": "success",
+        "users": users,
+    }), 200
 
 
 @bp.get("/<string:username>")
@@ -191,8 +284,8 @@ def get_user(username):
             f"SELECT {', '.join(_PUBLIC_USER_FIELDS)} FROM users WHERE username = ?",
             (username,),
         ).fetchone()
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
     if row is None:
         return _error("User not found.", 404)
     return jsonify({"status": "success", "user": _safe_user(row)}), 200
@@ -263,9 +356,9 @@ def update_user(user_id):
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Email already exists.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     if "role" in updates and updates["role"] != existing["role"]:
         g.audit_action_override = ("ROLE_CHANGED", "Warning")
         g.audit_description_override = f"Administrator changed user #{user_id} role from {existing['role']} to {updates['role']}."
@@ -293,7 +386,7 @@ def delete_user(user_id):
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Cannot delete a user referenced by other records.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     return jsonify({"status": "success", "message": "User deleted."}), 200

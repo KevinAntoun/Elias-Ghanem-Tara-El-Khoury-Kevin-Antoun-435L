@@ -12,9 +12,11 @@ from flask import Blueprint, current_app, jsonify, request
 
 from shared.auth import current_user, require_roles
 from shared.database import get_db
+from shared.service_errors import database_error_response
 from shared.reference_client import use_local_references, lookup_user, analyst_asset_ids
 
 bp = Blueprint("assets", __name__, url_prefix="/assets")
+bp.register_error_handler(sqlite3.DatabaseError, database_error_response)
 
 CRITICALITIES = {"Low", "Medium", "High", "Critical"}
 STATUSES = {"Active", "Inactive", "Under Maintenance"}
@@ -134,9 +136,9 @@ def create_asset():
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Asset could not be created due to a relationship constraint.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable while creating asset.", 500)
+        return database_error_response(exc)
     return jsonify({"status": "success", "asset": _asset(row)}), 201
 
 
@@ -220,9 +222,9 @@ def update_asset(asset_id):
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Asset update violates a database relationship.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable while updating asset.", 500)
+        return database_error_response(exc)
     return jsonify({"status": "success", "asset": _asset(row)}), 200
 
 
@@ -239,7 +241,40 @@ def delete_asset(asset_id):
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Asset is referenced by an incident or vulnerability and cannot be deleted.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable while deleting asset.", 500)
+        return database_error_response(exc)
     return jsonify({"status": "success", "message": "Asset deleted."}), 200
+
+
+# Sprint II - Health and Readiness Checks
+# Responsible student: Tara El Khoury
+
+@bp.get("/ready")
+def readiness_check():
+    """Check whether the Assets service can access its database."""
+
+    try:
+        get_db().execute(
+            "SELECT id FROM assets LIMIT 1"
+        ).fetchone()
+
+    except sqlite3.DatabaseError:
+        return jsonify({
+            "status": "error",
+            "service": "assets",
+            "ready": False,
+            "checks": {
+                "database": "unavailable"
+            },
+            "message": "Service is not ready."
+        }), 503
+
+    return jsonify({
+        "status": "success",
+        "service": "assets",
+        "ready": True,
+        "checks": {
+            "database": "available"
+        }
+    }), 200

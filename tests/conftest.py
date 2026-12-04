@@ -37,10 +37,16 @@ def db(db_path):
     yield conn
     conn.close()
 
-
 @pytest.fixture
-def users_client(db_path):
+def users_client(db_path, monkeypatch):
     users_app.config.update(TESTING=True)
+
+    monkeypatch.setitem(
+        users_app.extensions,
+        "tara_login_windows",
+        {}
+    )
+
     return users_app.test_client()
 
 

@@ -26,8 +26,37 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Sprint II - Generated build files
+.pybuilder/
+target/
+
+# Docker environment secrets
+.env.docker
 # Sprint II build, coverage and profiling output
 target/
 .pybuilder/
 services/*/reports/
 *.prof
+.git
+.github
+.venv
+venv
+.env
+.env.*
+.pytest_cache
+**/__pycache__
+**/*.pyc
+**/.pybuilder
+**/target
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/reports
+**/profiling
+.coverage
+htmlcov
+docs/_build
+postman
+report
+screenshots
