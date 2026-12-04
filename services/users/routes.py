@@ -16,6 +16,12 @@ from shared.database import get_db
 from shared.service_errors import database_error_response
 from dotenv import load_dotenv
 
+from os import getenv
+from math import ceil
+from time import monotonic
+from threading import Lock
+from flask import current_app
+
 load_dotenv()
 
 bp = Blueprint("users", __name__, url_prefix="/users")
@@ -114,9 +120,79 @@ def register_user():
     return jsonify({"status": "success", "message": "User registered.", "user": _safe_user(user)}), 201
 
 
+# Sprint II - Login rate limiting
+# Responsible student: Tara El Khoury
+
+_login_limit_lock = Lock()
+
+
+def _check_login_rate_limit():
+    limit = int(current_app.config.get(
+        "LOGIN_RATE_LIMIT",
+        getenv("LOGIN_RATE_LIMIT", "5")
+    ))
+
+    window = int(current_app.config.get(
+        "LOGIN_RATE_WINDOW",
+        getenv("LOGIN_RATE_WINDOW", "60")
+    ))
+
+    if limit <= 0 or window <= 0:
+        raise ValueError("Invalid login rate limit configuration.")
+
+    ip = request.remote_addr or "unknown"
+
+    with _login_limit_lock:
+        now = monotonic()
+
+        attempts = current_app.extensions.setdefault(
+            "tara_login_windows", {}
+        )
+
+        # Bound memory consumption and remove expired entries.
+        if len(attempts) >= 10000:
+            expired = [
+                key for key, value in attempts.items()
+                if value[1] <= now
+            ]
+
+            for key in expired:
+                del attempts[key]
+
+        count, expiry = attempts.get(
+            ip, (0, now + window)
+        )
+
+        if now >= expiry:
+            count, expiry = 0, now + window
+
+        if count >= limit or (
+            ip not in attempts and len(attempts) >= 10000
+        ):
+            response = jsonify({
+                "status": "error",
+                "message": "Too many login attempts. Try again later."
+            })
+
+            response.headers["Retry-After"] = str(
+                max(1, ceil(expiry - now))
+            )
+
+            return response, 429
+
+        attempts[ip] = (count + 1, expiry)
+
+    return None
+
+
+
 @bp.post("/login")
 def login_user():
     """Verify credentials and issue a shared JWT for active users (200)."""
+    rate_limit_response = _check_login_rate_limit()
+
+    if rate_limit_response is not None:
+        return rate_limit_response
     data = _json_object()
     if data is None:
         return _error("A JSON object is required.", 400)

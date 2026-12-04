@@ -278,3 +278,63 @@ def add_investigation_note(incident_id):
         conn.rollback()
         return database_error_response(exc)
     return jsonify({"status": "success", "note": dict(note)}), 201
+
+
+# Sprint II - Security Data Analytics
+# Responsible student: Tara El Khoury
+
+@bp.get("/analytics")
+@require_roles("ADMIN", "AUDITOR")
+def incident_analytics():
+    """Return aggregated security incident statistics."""
+
+    try:
+        rows = get_db().execute("""
+            SELECT severity, status, COUNT(*) AS count
+            FROM incidents
+            GROUP BY severity, status
+        """).fetchall()
+
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
+
+    by_severity = {
+        "Low": 0,
+        "Medium": 0,
+        "High": 0,
+        "Critical": 0
+    }
+
+    by_status = {
+        "Open": 0,
+        "Under Investigation": 0,
+        "Mitigated": 0,
+        "Resolved": 0,
+        "Closed": 0
+    }
+
+    total = 0
+    unresolved = 0
+
+    for row in rows:
+        severity = row["severity"]
+        status = row["status"]
+        count = row["count"]
+
+        by_severity[severity] = by_severity.get(severity, 0) + count
+        by_status[status] = by_status.get(status, 0) + count
+
+        total += count
+
+        if status not in ("Resolved", "Closed"):
+            unresolved += count
+
+    return jsonify({
+        "status": "success",
+        "analytics": {
+            "total_incidents": total,
+            "unresolved_incidents": unresolved,
+            "by_severity": by_severity,
+            "by_status": by_status
+        }
+    }), 200

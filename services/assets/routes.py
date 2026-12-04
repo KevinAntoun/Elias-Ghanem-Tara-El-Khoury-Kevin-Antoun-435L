@@ -245,3 +245,36 @@ def delete_asset(asset_id):
         conn.rollback()
         return database_error_response(exc)
     return jsonify({"status": "success", "message": "Asset deleted."}), 200
+
+
+# Sprint II - Health and Readiness Checks
+# Responsible student: Tara El Khoury
+
+@bp.get("/ready")
+def readiness_check():
+    """Check whether the Assets service can access its database."""
+
+    try:
+        get_db().execute(
+            "SELECT id FROM assets LIMIT 1"
+        ).fetchone()
+
+    except sqlite3.DatabaseError:
+        return jsonify({
+            "status": "error",
+            "service": "assets",
+            "ready": False,
+            "checks": {
+                "database": "unavailable"
+            },
+            "message": "Service is not ready."
+        }), 503
+
+    return jsonify({
+        "status": "success",
+        "service": "assets",
+        "ready": True,
+        "checks": {
+            "database": "available"
+        }
+    }), 200
