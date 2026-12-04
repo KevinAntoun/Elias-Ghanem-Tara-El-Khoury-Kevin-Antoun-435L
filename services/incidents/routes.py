@@ -16,10 +16,12 @@ from flask import Blueprint, current_app, jsonify, request
 
 from shared.auth import current_user, require_roles
 from shared.database import get_db
+from shared.service_errors import database_error_response
 from shared.reference_client import use_local_references, lookup_user, lookup_asset
 from shared.notification_events import send_notification_event
 
 bp = Blueprint("incidents", __name__, url_prefix="/incidents")
+bp.register_error_handler(sqlite3.DatabaseError, database_error_response)
 
 SEVERITIES = {"Low", "Medium", "High", "Critical"}
 LIFECYCLE = ("Open", "Under Investigation", "Mitigated", "Resolved", "Closed")
@@ -83,7 +85,7 @@ def create_incident():
     for field, limit in (("title", 150), ("description", 5000), ("category", 100)):
         if not _text(data.get(field), limit):
             return _error(f"{field} must be a nonempty string of at most {limit} characters.", 400)
-    if data.get("severity") not in SEVERITIES:
+    if not isinstance(data.get("severity"), str) or data.get("severity") not in SEVERITIES:
         return _error("Invalid severity. Use Low, Medium, High or Critical.", 400)
     asset_id = data.get("affected_asset_id")
     if not _positive_id(asset_id):
@@ -122,9 +124,9 @@ def create_incident():
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Incident references an invalid record.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     return jsonify({"status": "success", "incident": result}), 201
 
 
@@ -136,8 +138,8 @@ def list_incidents():
         rows = get_db().execute(
             f"SELECT {', '.join(INCIDENT_COLUMNS)} FROM incidents ORDER BY id DESC"
         ).fetchall()
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
     return jsonify({"status": "success", "incidents": [dict(row) for row in rows]}), 200
 
 
@@ -154,8 +156,8 @@ def get_incident(incident_id):
             return _error("You cannot view this incident.", 403)
         result = dict(row)
         result["investigation_notes"] = _get_notes(conn, incident_id)
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
     return jsonify({"status": "success", "incident": result}), 200
 
 
@@ -196,9 +198,9 @@ def assign_incident(incident_id):
         conn.commit()
         result = dict(_incident(conn, incident_id))
         changed_assignment = row["assigned_analyst_id"] != analyst_id
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     if changed_assignment:
         send_notification_event(
             "incidents", analyst_id,
@@ -240,9 +242,9 @@ def change_incident_status(incident_id):
         )
         conn.commit()
         result = dict(_incident(conn, incident_id))
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     return jsonify({"status": "success", "incident": result}), 200
 
 
@@ -272,7 +274,7 @@ def add_investigation_note(incident_id):
             "SELECT id, incident_id, analyst_id, content, created_at FROM investigation_notes WHERE id = ?",
             (cursor.lastrowid,),
         ).fetchone()
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     return jsonify({"status": "success", "note": dict(note)}), 201

@@ -13,11 +13,13 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from shared.auth import ROLES, create_access_token, current_user, require_roles
 from shared.database import get_db
+from shared.service_errors import database_error_response
 from dotenv import load_dotenv
 
 load_dotenv()
 
 bp = Blueprint("users", __name__, url_prefix="/users")
+bp.register_error_handler(sqlite3.DatabaseError, database_error_response)
 
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,30}$")
@@ -105,9 +107,9 @@ def register_user():
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Username or email already exists.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
 
     return jsonify({"status": "success", "message": "User registered.", "user": _safe_user(user)}), 201
 
@@ -131,8 +133,8 @@ def login_user():
                FROM users WHERE username = ? OR email = ?""",
             (identifier, identifier.lower()),
         ).fetchone()
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
 
     # Same response for unknown users and wrong passwords.
     if user is None or not check_password_hash(user["password_hash"], password):
@@ -155,9 +157,9 @@ def login_user():
             (user["id"],),
         )
         conn.commit()
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
 
     return jsonify({
         "status": "success", "message": "Login successful.",
@@ -185,8 +187,8 @@ def list_users():
             for row in cursor.fetchall()
         ]
 
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
 
     return jsonify({
         "status": "success",
@@ -206,8 +208,8 @@ def get_user(username):
             f"SELECT {', '.join(_PUBLIC_USER_FIELDS)} FROM users WHERE username = ?",
             (username,),
         ).fetchone()
-    except sqlite3.DatabaseError:
-        return _error("Database unavailable.", 503)
+    except sqlite3.DatabaseError as exc:
+        return database_error_response(exc)
     if row is None:
         return _error("User not found.", 404)
     return jsonify({"status": "success", "user": _safe_user(row)}), 200
@@ -278,9 +280,9 @@ def update_user(user_id):
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Email already exists.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     if "role" in updates and updates["role"] != existing["role"]:
         g.audit_action_override = ("ROLE_CHANGED", "Warning")
         g.audit_description_override = f"Administrator changed user #{user_id} role from {existing['role']} to {updates['role']}."
@@ -308,7 +310,7 @@ def delete_user(user_id):
     except sqlite3.IntegrityError:
         conn.rollback()
         return _error("Cannot delete a user referenced by other records.", 409)
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
         conn.rollback()
-        return _error("Database unavailable.", 503)
+        return database_error_response(exc)
     return jsonify({"status": "success", "message": "User deleted."}), 200

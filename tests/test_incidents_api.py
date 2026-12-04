@@ -94,6 +94,8 @@ import sqlite3
     None,
     123,
     "INVALID",
+    [],
+    {},
 ])
 def test_sprint2_invalid_severity(
     incidents_client, asset_id, auth_headers, invalid_severity
