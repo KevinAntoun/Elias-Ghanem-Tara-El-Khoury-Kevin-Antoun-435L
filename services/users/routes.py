@@ -171,12 +171,27 @@ def login_user():
 def list_users():
     """List safe profile fields for administrators and auditors (200)."""
     try:
-        rows = get_db().execute(
-            f"SELECT {', '.join(_PUBLIC_USER_FIELDS)} FROM users ORDER BY id"
-        ).fetchall()
+        cursor = get_db().execute(
+            f"SELECT {', '.join(_PUBLIC_USER_FIELDS)} "
+            "FROM users ORDER BY id"
+        )
+
+        # Sprint II optimization: avoid repeated named
+        # lookups on SQLite Row objects.
+        cursor.row_factory = None
+
+        users = [
+            dict(zip(_PUBLIC_USER_FIELDS, row))
+            for row in cursor.fetchall()
+        ]
+
     except sqlite3.DatabaseError:
         return _error("Database unavailable.", 503)
-    return jsonify({"status": "success", "users": [_safe_user(row) for row in rows]}), 200
+
+    return jsonify({
+        "status": "success",
+        "users": users,
+    }), 200
 
 
 @bp.get("/<string:username>")
