@@ -1,0 +1,95 @@
+
+name: security-tara-sprint2
+
+services:
+  db-init:
+    image: security-users:2.0
+    command: ["python", "-m", "database.init_db"]
+    environment:
+      DATABASE_PATH: /data/security_incidents.db
+    volumes:
+      - security-data:/data
+      - ./database/init_db.py:/app/database/init_db.py:ro
+      - ./database/schema.sql:/app/database/schema.sql:ro
+      - ./database/__init__.py:/app/database/__init__.py:ro
+    networks:
+      - security-network
+
+  users:
+    image: security-users:2.0
+    build:
+      context: .
+      dockerfile: services/users/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+      USERS_PORT: 5001
+      DATABASE_PATH: /data/security_incidents.db
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      REFERENCE_TOKEN_USERS_ASSETS: ${REFERENCE_TOKEN_USERS_ASSETS:?Token required}
+      REFERENCE_TOKEN_USERS_INCIDENTS: ${REFERENCE_TOKEN_USERS_INCIDENTS:?Token required}
+    ports:
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - security-data:/data
+    networks:
+      - security-network
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  assets:
+    image: security-assets:2.0
+    build:
+      context: .
+      dockerfile: services/assets/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+      ASSETS_PORT: 5002
+      DATABASE_PATH: /data/security_incidents.db
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      USERS_SERVICE_URL: http://users:5001
+      INCIDENTS_SERVICE_URL: http://incidents:5003
+      REFERENCE_TOKEN_USERS_ASSETS: ${REFERENCE_TOKEN_USERS_ASSETS:?Token required}
+      REFERENCE_TOKEN_ASSETS_INCIDENTS: ${REFERENCE_TOKEN_ASSETS_INCIDENTS:?Token required}
+      REFERENCE_TOKEN_INCIDENTS_ASSETS: ${REFERENCE_TOKEN_INCIDENTS_ASSETS:?Token required}
+    ports:
+      - "127.0.0.1:5002:5002"
+    volumes:
+      - security-data:/data
+    networks:
+      - security-network
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  incidents:
+    image: security-incidents:2.0
+    build:
+      context: .
+      dockerfile: services/incidents/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+      INCIDENTS_PORT: 5003
+      DATABASE_PATH: /data/security_incidents.db
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      USERS_SERVICE_URL: http://users:5001
+      ASSETS_SERVICE_URL: http://assets:5002
+      REFERENCE_TOKEN_USERS_INCIDENTS: ${REFERENCE_TOKEN_USERS_INCIDENTS:?Token required}
+      REFERENCE_TOKEN_ASSETS_INCIDENTS: ${REFERENCE_TOKEN_ASSETS_INCIDENTS:?Token required}
+      REFERENCE_TOKEN_INCIDENTS_ASSETS: ${REFERENCE_TOKEN_INCIDENTS_ASSETS:?Token required}
+    ports:
+      - "127.0.0.1:5003:5003"
+    volumes:
+      - security-data:/data
+    networks:
+      - security-network
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+volumes:
+  security-data:
+
+networks:
+  security-network:
+    driver: bridge

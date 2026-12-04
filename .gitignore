@@ -29,3 +29,6 @@ Thumbs.db
 # Sprint II - Generated build files
 .pybuilder/
 target/
+
+# Docker environment secrets
+.env.docker
