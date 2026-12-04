@@ -14,6 +14,7 @@ an optional health demo. Its presence does not count toward the six APIs.
 
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
+from heapq import nlargest, nsmallest
 
 import requests
 from flask import Blueprint, jsonify, request
@@ -102,11 +103,10 @@ def _read_collection(name, token):
 
 def _require_fields(rows, service, **fields):
     """Check required field presence and types before aggregating a source."""
-    if any(
-        any(field not in row or type(row[field]) not in accepted for field, accepted in fields.items())
-        for row in rows
-    ):
-        raise ReportDependencyError(service, "Source records have missing or invalid required fields.")
+    missing = object()
+    for field, accepted in fields.items():
+        if any(type(row.get(field, missing)) not in accepted for row in rows):
+            raise ReportDependencyError(service, "Source records have missing or invalid required fields.")
 
 
 def _count_by(rows, field):
@@ -116,12 +116,12 @@ def _count_by(rows, field):
 
 def _latest_threats(rows):
     """Return the five newest threats, breaking timestamp ties by ID."""
-    return sorted(rows, key=lambda row: (row["created_at"] or "", row["id"]), reverse=True)[:5]
+    return nlargest(5, rows, key=lambda row: (row["created_at"] or "", row["id"]))
 
 
 def _common_actions(actions):
     """Return the five most frequent actions, breaking ties by action name."""
-    return dict(sorted(actions.items(), key=lambda item: (-item[1], item[0]))[:5])
+    return dict(nsmallest(5, actions.items(), key=lambda item: (-item[1], item[0])))
 
 
 def _report(build):
