@@ -1,0 +1,85 @@
+x-reports-image: &reports-image
+  image: eece435l-reports:local
+  volumes:
+    - reports-data:/data
+
+x-service-env: &service-env
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET for Reports and its source services}
+  USERS_SERVICE_URL: http://users:5001
+  ASSETS_SERVICE_URL: http://assets:5002
+  INCIDENTS_SERVICE_URL: http://incidents:5003
+  THREATS_SERVICE_URL: http://threats:5004
+  AUDIT_SERVICE_URL: http://audit:5005
+  VULNERABILITIES_SERVICE_URL: http://vulnerabilities:5007
+
+x-source: &source
+  <<: *reports-image
+  pull_policy: never
+  environment: *service-env
+  depends_on: &database-ready
+    database-init:
+      condition: service_completed_successfully
+
+services:
+  database-init:
+    <<: *reports-image
+    build:
+      context: ../..
+      dockerfile: services/reports/Dockerfile
+    command: ["python", "-m", "database.init_db"]
+
+  users:
+    <<: *source
+    command: ["python", "-m", "services.users.app"]
+    environment:
+      <<: *service-env
+      AUDIT_TOKEN_USERS: ${AUDIT_TOKEN_USERS:-}
+      REFERENCE_TOKEN_USERS_AUDIT: ${REFERENCE_TOKEN_USERS_AUDIT:-}
+    ports:
+      - "127.0.0.1:${USERS_HOST_PORT:-5001}:5001"
+
+  assets:
+    <<: *source
+    command: ["python", "-m", "services.assets.app"]
+
+  incidents:
+    <<: *source
+    command: ["python", "-m", "services.incidents.app"]
+
+  threats:
+    <<: *source
+    command: ["python", "-m", "services.threats.app"]
+
+  audit:
+    <<: *source
+    command: ["python", "-m", "services.audit.app"]
+    environment:
+      <<: *service-env
+      AUDIT_TOKEN_USERS: ${AUDIT_TOKEN_USERS:-}
+      REFERENCE_TOKEN_USERS_AUDIT: ${REFERENCE_TOKEN_USERS_AUDIT:-}
+
+  vulnerabilities:
+    <<: *source
+    command: ["python", "-m", "services.vulnerabilities.app"]
+
+  reports:
+    <<: *source
+    command: ["python", "-m", "services.reports.app"]
+    ports:
+      - "127.0.0.1:${REPORTS_HOST_PORT:-5006}:5006"
+    depends_on:
+      <<: *database-ready
+      users: {condition: service_started}
+      assets: {condition: service_started}
+      incidents: {condition: service_started}
+      threats: {condition: service_started}
+      audit: {condition: service_started}
+      vulnerabilities: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5006/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  reports-data:
