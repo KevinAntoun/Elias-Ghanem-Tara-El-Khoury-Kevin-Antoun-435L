@@ -12,7 +12,8 @@ GET /reports/dependencies may already exist in your original scaffold as
 an optional health demo. Its presence does not count toward the six APIs.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 from flask import Blueprint, jsonify, request
@@ -38,6 +39,7 @@ COLLECTIONS = {
 # This service does not infer login attempts from unrelated activity logs.
 LOGIN_SUCCESS_ACTIONS = frozenset({"LOGIN_SUCCESS"})
 LOGIN_FAILED_ACTIONS = frozenset({"LOGIN_FAILED"})
+TEMPORARY_SOURCE_STATUSES = {429, 503, 504}
 
 
 class ReportDependencyError(Exception):
@@ -66,10 +68,14 @@ def _read_collection(name, token):
         document = request_json(service, path, token=token)
     except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
         raise ReportDependencyError(service, "Source service unavailable.", 503) from None
-    except requests.exceptions.RequestException:
+    except requests.exceptions.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code in TEMPORARY_SOURCE_STATUSES:
+            raise ReportDependencyError(service, "Source service unavailable.", 503) from None
         raise ReportDependencyError(service, "Source service request failed.") from None
     except (ValueError, TypeError):
         raise ReportDependencyError(service, "Source service sent invalid JSON.") from None
+    except requests.exceptions.RequestException:
+        raise ReportDependencyError(service, "Source service request failed.") from None
 
     if not isinstance(document, dict) or document.get("status") == "error":
         raise ReportDependencyError(service, "Source service sent an invalid response.")
@@ -94,15 +100,28 @@ def _read_collection(name, token):
     return rows
 
 
-def _require_fields(rows, service, *fields):
-    """Reject schema mismatches instead of silently counting blank values."""
-    if any(any(field not in row for field in fields) for row in rows):
-        raise ReportDependencyError(service, "Source records are missing required fields.")
+def _require_fields(rows, service, **fields):
+    """Check required field presence and types before aggregating a source."""
+    if any(
+        any(field not in row or type(row[field]) not in accepted for field, accepted in fields.items())
+        for row in rows
+    ):
+        raise ReportDependencyError(service, "Source records have missing or invalid required fields.")
 
 
 def _count_by(rows, field):
     """Return counts by a required text field."""
     return dict(sorted(Counter(row[field] for row in rows).items()))
+
+
+def _latest_threats(rows):
+    """Return the five newest threats, breaking timestamp ties by ID."""
+    return sorted(rows, key=lambda row: (row["created_at"] or "", row["id"]), reverse=True)[:5]
+
+
+def _common_actions(actions):
+    """Return the five most frequent actions, breaking ties by action name."""
+    return dict(sorted(actions.items(), key=lambda item: (-item[1], item[0]))[:5])
 
 
 def _report(build):
@@ -127,8 +146,8 @@ def summary_report():
         assets = _read_collection("assets", token)
         incidents = _read_collection("incidents", token)
         threats = _read_collection("threats", token)
-        _require_fields(incidents, "incidents", "status")
-        _require_fields(threats, "threats", "severity")
+        _require_fields(incidents, "incidents", status=(str,))
+        _require_fields(threats, "threats", severity=(str,))
         return {"summary": {
             "total_users": len(users),
             "total_assets": len(assets),
@@ -144,12 +163,59 @@ def incidents_report():
     """GET /reports/incidents: incident totals grouped by severity and status."""
     def build(token):
         incidents = _read_collection("incidents", token)
-        _require_fields(incidents, "incidents", "severity", "status")
+        _require_fields(incidents, "incidents", severity=(str,), status=(str,))
         return {"incidents": {
             "total": len(incidents),
             "by_severity": _count_by(incidents, "severity"),
             "by_status": _count_by(incidents, "status"),
         }}
+    return _report(build)
+
+
+@bp.get("/incident-trends")
+@require_roles("ADMIN", "AUDITOR")
+def incident_trends():
+    """Group incidents by UTC creation day and severity over an inclusive range."""
+    names = ("from_date", "to_date")
+    if set(request.args) != set(names) or any(len(request.args.getlist(name)) != 1 for name in names):
+        return jsonify({"status": "error", "message": "Supply from_date and to_date once each."}), 400
+    raw = tuple(request.args[name] for name in names)
+    try:
+        first, last = (date.fromisoformat(value) for value in raw)
+        if (first.isoformat(), last.isoformat()) != raw:
+            raise ValueError
+    except ValueError:
+        return jsonify({"status": "error", "message": "Use YYYY-MM-DD for from_date and to_date."}), 400
+
+    span = (last - first).days + 1
+    if not 1 <= span <= 366:
+        return jsonify({"status": "error", "message": "Select an ordered range of 1 to 366 days."}), 400
+
+    def build(token):
+        incidents = _read_collection("incidents", token)
+        _require_fields(incidents, "incidents", created_at=(str,), severity=(str,))
+        counts = defaultdict(Counter)
+        for incident in incidents:
+            try:
+                created = datetime.fromisoformat(incident["created_at"])
+                if created.tzinfo is not None:
+                    created = created.astimezone(timezone.utc)
+            except (ValueError, OverflowError):
+                raise ReportDependencyError("incidents", "Source records have invalid creation dates.") from None
+            day = created.date()
+            if first <= day <= last:
+                counts[day][incident["severity"]] += 1
+
+        trend = []
+        for offset in range(span):
+            day = first + timedelta(days=offset)
+            severities = counts[day]
+            trend.append({"date": day.isoformat(), "total": severities.total(), "by_severity": severities})
+        return {"incident_trends": {
+            "from_date": raw[0], "to_date": raw[1],
+            "total_incidents": sum(day["total"] for day in trend), "days": trend,
+        }}
+
     return _report(build)
 
 
@@ -159,7 +225,7 @@ def assets_report():
     """GET /reports/assets: asset totals, criticality, and type distribution."""
     def build(token):
         assets = _read_collection("assets", token)
-        _require_fields(assets, "assets", "criticality", "asset_type")
+        _require_fields(assets, "assets", criticality=(str,), asset_type=(str,))
         return {"assets": {
             "total": len(assets),
             "critical_assets": sum(a["criticality"] == "Critical" for a in assets),
@@ -174,17 +240,12 @@ def threats_report():
     """GET /reports/threats: severity/type distributions and five newest indicators."""
     def build(token):
         threats = _read_collection("threats", token)
-        _require_fields(threats, "threats", "severity", "threat_type", "created_at", "id")
-        recent = sorted(
-            threats,
-            key=lambda row: (str(row["created_at"] or ""), row["id"]),
-            reverse=True,
-        )[:5]
+        _require_fields(threats, "threats", severity=(str,), threat_type=(str,), created_at=(str, type(None)), id=(int,))
         return {"threats": {
             "total": len(threats),
             "by_severity": _count_by(threats, "severity"),
             "by_type": _count_by(threats, "threat_type"),
-            "recently_added": recent,
+            "recently_added": _latest_threats(threats),
         }}
     return _report(build)
 
@@ -195,7 +256,7 @@ def vulnerabilities_report():
     """GET /reports/vulnerabilities: totals, severity, status, and critical count."""
     def build(token):
         vulnerabilities = _read_collection("vulnerabilities", token)
-        _require_fields(vulnerabilities, "vulnerabilities", "severity", "status")
+        _require_fields(vulnerabilities, "vulnerabilities", severity=(str,), status=(str,))
         return {"vulnerabilities": {
             "total": len(vulnerabilities),
             "critical_vulnerabilities": sum(
@@ -218,7 +279,7 @@ def activity_report():
     """
     def build(token):
         logs = _read_collection("logs", token)
-        _require_fields(logs, "audit", "action")
+        _require_fields(logs, "audit", action=(str,))
         actions = Counter(row["action"] for row in logs)
         return {"activity": {
             "total_activities": len(logs),
@@ -226,7 +287,7 @@ def activity_report():
                 LOGIN_SUCCESS_ACTIONS | LOGIN_FAILED_ACTIONS
             )),
             "failed_logins": sum(actions.get(a, 0) for a in LOGIN_FAILED_ACTIONS),
-            "common_actions": dict(sorted(actions.items(), key=lambda item: (-item[1], item[0]))[:5]),
+            "common_actions": _common_actions(actions),
         }}
     return _report(build)
 

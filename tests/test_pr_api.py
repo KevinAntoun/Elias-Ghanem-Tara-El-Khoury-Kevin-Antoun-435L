@@ -13,6 +13,7 @@ import requests
 
 import shared.auth as auth
 import services.reports.routes as reports
+from services.reports.app import app as reports_app
 from shared.app_factory import create_app
 
 
@@ -23,6 +24,7 @@ PATHS = (
     "/reports/threats",
     "/reports/vulnerabilities",
     "/reports/activity",
+    "/reports/incident-trends?from_date=2026-10-10&to_date=2026-10-12",
 )
 
 
@@ -55,9 +57,9 @@ def api(monkeypatch):
             {"id": 3, "asset_type": "Workstation", "criticality": "Low"},
         ],
         "incidents": [
-            {"id": 1, "severity": "High", "status": "Open"},
-            {"id": 2, "severity": "Critical", "status": "Open"},
-            {"id": 3, "severity": "Medium", "status": "Resolved"},
+            {"id": 1, "severity": "High", "status": "Open", "created_at": "2026-10-10T23:30:00-02:00"},
+            {"id": 2, "severity": "Critical", "status": "Open", "created_at": "2026-10-11T09:00:00Z"},
+            {"id": 3, "severity": "Medium", "status": "Resolved", "created_at": "2026-10-09 09:00:00"},
         ],
         "threats": [
             {"id": 1, "threat_type": "IP Address", "severity": "High", "created_at": "2026-10-10 09:00:00"},
@@ -170,6 +172,44 @@ def test_incidents_grouping(api):
     assert body["by_severity"] == {"Critical": 1, "High": 1, "Medium": 1}
 
 
+def test_incident_trends_groups_utc_dates_and_fills_empty_days(api):
+    response = get_report(api, PATHS[-1], "AUDITOR")
+    assert response.status_code == 200
+    assert response.json["incident_trends"] == {
+        "from_date": "2026-10-10", "to_date": "2026-10-12", "total_incidents": 2,
+        "days": [
+            {"date": "2026-10-10", "total": 0, "by_severity": {}},
+            {"date": "2026-10-11", "total": 2, "by_severity": {"Critical": 1, "High": 1}},
+            {"date": "2026-10-12", "total": 0, "by_severity": {}},
+        ],
+    }
+
+
+@pytest.mark.parametrize("query", [
+    "",
+    "?from_date=20261010&to_date=2026-10-12",
+    "?from_date=2026-02-30&to_date=2026-03-01",
+    "?from_date=2026-10-12&to_date=2026-10-10",
+    "?from_date=2026-01-01&to_date=2027-01-02",
+    "?from_date=2026-10-10&from_date=2026-10-10&to_date=2026-10-12",
+])
+def test_incident_trends_rejects_invalid_date_ranges_before_fetching(api, query):
+    response = get_report(api, "/reports/incident-trends" + query)
+
+    assert response.status_code == 400
+    assert response.json["status"] == "error"
+    assert api["calls"] == []
+
+
+def test_incident_trends_rejects_invalid_source_timestamp(api):
+    api["sources"]["incidents"][0]["created_at"] = "invalid time"
+
+    response = get_report(api, PATHS[-1])
+
+    assert response.status_code == 502
+    assert response.json["dependency"] == "incidents"
+
+
 def test_assets_grouping(api):
     body = get_report(api, "/reports/assets").json["assets"]
     assert body["total"] == 3
@@ -215,6 +255,44 @@ def test_unavailable_source_returns_503_not_fake_zero(api):
     assert "assets" not in response.json
 
 
+@pytest.mark.parametrize("upstream,expected", [(429, 503), (503, 503), (504, 503), (500, 502)])
+def test_http_errors_are_classified_and_upstream_details_stay_private(api, upstream, expected):
+    failure = requests.Response()
+    failure.status_code = upstream
+    api["overrides"]["assets"] = requests.HTTPError("private technical detail", response=failure)
+
+    response = get_report(api, "/reports/assets")
+
+    assert response.status_code == expected
+    assert response.json["dependency"] == "assets"
+    assert "private technical detail" not in response.get_data(as_text=True)
+
+
+def test_malformed_source_json_has_specific_502_response(api):
+    api["overrides"]["assets"] = requests.exceptions.JSONDecodeError("private", "invalid JSON", 0)
+
+    response = get_report(api, "/reports/assets")
+
+    assert response.status_code == 502
+    assert response.json["message"] == "Cannot generate report: Source service sent invalid JSON."
+
+
+def test_unexpected_internal_failure_has_generic_500_response(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "invalid-key")
+    monkeypatch.setitem(reports_app.config, "PROPAGATE_EXCEPTIONS", False)
+    response = reports_app.test_client().get("/reports/summary", headers={"Authorization": "Bearer token"})
+
+    assert response.status_code == 500
+    assert response.json == {"status": "error", "message": "Unable to generate the report."}
+
+
+def test_unknown_report_returns_json_404(api):
+    response = get_report(api, "/reports/nonexistent")
+
+    assert response.status_code == 404
+    assert response.json["status"] == "error"
+
+
 def test_invalid_upstream_shape_returns_502(api):
     api["overrides"]["audit"] = {"status": "success", "data": []}
     response = get_report(api, "/reports/activity")
@@ -241,6 +319,30 @@ def test_missing_critical_fields_is_rejected(api):
     api["sources"]["assets"] = [{"id": 1, "asset_type": "Server"}]
     response = get_report(api, "/reports/assets")
     assert response.status_code == 502
+
+
+@pytest.mark.parametrize("row", [
+    {"id": 1, "threat_type": "IP Address", "severity": [], "created_at": None},
+    {"id": True, "threat_type": "IP Address", "severity": "High", "created_at": None},
+    {"id": 1, "threat_type": "IP Address", "severity": "High"},
+])
+def test_invalid_record_types_and_missing_nullable_fields_are_rejected(api, row):
+    api["sources"]["threats"] = [row]
+
+    with pytest.raises(reports.ReportDependencyError, match="required fields"):
+        reports._require_fields([row], "threats", severity=(str,), id=(int,), created_at=(str, type(None)))
+    assert get_report(api, "/reports/threats").status_code == 502
+
+
+def test_top_five_threats_and_actions_keep_tie_breaking(api):
+    api["sources"]["threats"] = [dict(row, created_at=None) for row in api["sources"]["threats"]]
+    api["sources"]["audit"] = [{"action": action} for action in "ZYXCBA"]
+
+    threats = get_report(api, "/reports/threats").json["threats"]["recently_added"]
+    actions = get_report(api, "/reports/activity").json["activity"]["common_actions"]
+
+    assert [row["id"] for row in threats] == [6, 5, 4, 3, 2]
+    assert actions == {action: 1 for action in "ABCXY"}
 
 
 @pytest.mark.parametrize("path", PATHS)
