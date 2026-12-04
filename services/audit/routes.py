@@ -10,7 +10,7 @@ import re
 import sqlite3
 from datetime import date
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from shared.auth import current_user, require_roles
 from shared.internal_auth import (
@@ -24,11 +24,24 @@ bp = Blueprint("audit", __name__, url_prefix="/logs")
 
 LOG_SEVERITIES = {"Information", "Warning", "Error", "Critical"}
 LOG_FIELDS = "id, user_id, action, description, severity, related_service, created_at"
+MAX_SQLITE_ID = 2**63 - 1
+UNAVAILABLE_SQLITE_CODES = {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_CANTOPEN}
 
 
 def _error(message, status_code):
     """Return a consistent JSON error response."""
     return jsonify({"status": "error", "message": message}), status_code
+
+
+@bp.errorhandler(sqlite3.DatabaseError)
+def audit_storage_error(error):
+    """Distinguish unavailable storage from unexpected database failures."""
+    code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+    if code in UNAVAILABLE_SQLITE_CODES:
+        current_app.logger.warning("Audit storage unavailable (%s)", error.sqlite_errorname)
+        return _error("Audit storage is temporarily unavailable.", 503)
+    current_app.logger.exception("Audit database operation failed")
+    return _error("Unable to process the audit log request.", 500)
 
 
 def _json_object():
@@ -96,7 +109,7 @@ def insert_log(db, data, actor_user_id, *, internal_service=None):
         if type(actor_user_id) is not int or actor_user_id <= 0:
             raise ValueError("Authenticated actor ID is invalid.")
     elif actor_user_id is not None:
-        if type(actor_user_id) is not int or actor_user_id <= 0:
+        if type(actor_user_id) is not int or not 0 < actor_user_id <= MAX_SQLITE_ID:
             raise ValueError("user_id must be a positive integer or null.")
         if use_local_references():
             actor_exists = db.execute(
@@ -107,7 +120,7 @@ def insert_log(db, data, actor_user_id, *, internal_service=None):
         if not actor_exists:
             raise ValueError("user_id does not exist.")
 
-    try:
+    with db:
         cursor = db.execute(
             """INSERT INTO logs
                (user_id, action, description, severity, related_service)
@@ -115,14 +128,9 @@ def insert_log(db, data, actor_user_id, *, internal_service=None):
             (actor_user_id, log["action"], log["description"],
              log["severity"], log["related_service"]),
         )
-        db.commit()
-    except sqlite3.DatabaseError:
-        db.rollback()
-        raise
-
-    row = db.execute(
-        f"SELECT {LOG_FIELDS} FROM logs WHERE id = ?", (cursor.lastrowid,)
-    ).fetchone()
+        row = db.execute(
+            f"SELECT {LOG_FIELDS} FROM logs WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
     return dict(row)
 
 
@@ -131,8 +139,8 @@ def _positive_int(raw, field):
     if not isinstance(raw, str) or not re.fullmatch(r"[0-9]+", raw):
         raise ValueError(f"{field} must be a positive integer.")
     value = int(raw)
-    if value <= 0:
-        raise ValueError(f"{field} must be a positive integer.")
+    if not 0 < value <= MAX_SQLITE_ID:
+        raise ValueError(f"{field} must be a positive 64-bit integer.")
     return value
 
 
@@ -155,7 +163,7 @@ def create_log():
     ADMIN: no user_id field; actor is the signed-in administrator.
     Internal service: user_id may identify an actual user or be null; the
     related_service value is forced to the authenticated producer identity.
-    Returns 201, 400, 401, 403 or 500 as appropriate.
+    Returns 201, 400, 401, 403, 500 or 503 as appropriate.
     """
     try:
         data = _json_object()
@@ -166,8 +174,6 @@ def create_log():
         )
     except ValueError as exc:
         return _error(str(exc), 400)
-    except sqlite3.DatabaseError:
-        return _error("Unable to create audit log.", 500)
 
     return jsonify({
         "status": "success",
@@ -180,12 +186,7 @@ def create_log():
 @require_roles("ADMIN", "AUDITOR")
 def list_logs():
     """GET /logs: return all logs in descending ID order (ADMIN/AUDITOR)."""
-    try:
-        rows = get_db().execute(
-            f"SELECT {LOG_FIELDS} FROM logs ORDER BY id DESC"
-        ).fetchall()
-    except sqlite3.DatabaseError:
-        return _error("Unable to retrieve audit logs.", 500)
+    rows = get_db().execute(f"SELECT {LOG_FIELDS} FROM logs ORDER BY id DESC").fetchall()
     logs = [dict(row) for row in rows]
     return jsonify({"status": "success", "count": len(logs), "logs": logs}), 200
 
@@ -248,15 +249,14 @@ def search_logs():
             clauses.append("date(created_at) <= ?")
             values.append(to_date)
 
-        sql = f"SELECT {LOG_FIELDS} FROM logs"
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY id DESC"
-        rows = get_db().execute(sql, values).fetchall()
     except ValueError as exc:
         return _error(str(exc), 400)
-    except sqlite3.DatabaseError:
-        return _error("Unable to search audit logs.", 500)
+
+    sql = f"SELECT {LOG_FIELDS} FROM logs"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY id DESC"
+    rows = get_db().execute(sql, values).fetchall()
 
     logs = [dict(row) for row in rows]
     return jsonify({"status": "success", "count": len(logs), "logs": logs}), 200
@@ -269,15 +269,12 @@ def get_user_logs(user_id):
 
     Returns HTTP 200 and [] for a user with no matching logs.
     """
-    if user_id <= 0:
-        return _error("user_id must be a positive integer.", 400)
-    try:
-        rows = get_db().execute(
-            f"SELECT {LOG_FIELDS} FROM logs WHERE user_id = ? ORDER BY id DESC",
-            (user_id,),
-        ).fetchall()
-    except sqlite3.DatabaseError:
-        return _error("Unable to retrieve user audit logs.", 500)
+    if not 0 < user_id <= MAX_SQLITE_ID:
+        return _error("user_id must be a positive 64-bit integer.", 400)
+    rows = get_db().execute(
+        f"SELECT {LOG_FIELDS} FROM logs WHERE user_id = ? ORDER BY id DESC",
+        (user_id,),
+    ).fetchall()
     logs = [dict(row) for row in rows]
     return jsonify({
         "status": "success", "user_id": user_id,
@@ -289,12 +286,11 @@ def get_user_logs(user_id):
 @require_roles("ADMIN", "AUDITOR", "ANALYST")
 def get_log(log_id):
     """GET /logs/<id>: retrieve one audit record or return 404."""
-    try:
-        row = get_db().execute(
-            f"SELECT {LOG_FIELDS} FROM logs WHERE id = ?", (log_id,)
-        ).fetchone()
-    except sqlite3.DatabaseError:
-        return _error("Unable to retrieve audit log.", 500)
+    if log_id > MAX_SQLITE_ID:
+        return _error("Audit log not found.", 404)
+    row = get_db().execute(
+        f"SELECT {LOG_FIELDS} FROM logs WHERE id = ?", (log_id,)
+    ).fetchone()
     if row is None:
         return _error("Audit log not found.", 404)
     return jsonify({"status": "success", "log": dict(row)}), 200
@@ -305,32 +301,28 @@ def get_log(log_id):
 def delete_log(log_id):
     """DELETE /logs/<id>: admin delete with an atomic deletion audit trail.
 
-    Uses one SQLite transaction to delete the target and insert a fresh
-    AUDIT_LOG_DELETED event documenting the verified administrator's action.
+    Uses one SQLite transaction to insert a fresh AUDIT_LOG_DELETED event
+    documenting the administrator's action and delete the target.
     Historical rows are never updated. Returns HTTP 200 or 404.
     """
-    db = get_db()
-    try:
-        # BEGIN makes both operations atomic. No commit occurs between them.
-        db.execute("BEGIN")
-        cursor = db.execute("DELETE FROM logs WHERE id = ?", (log_id,))
-        if cursor.rowcount == 0:
-            db.rollback()
-            return _error("Audit log not found.", 404)
-        db.execute(
+    if log_id > MAX_SQLITE_ID:
+        return _error("Audit log not found.", 404)
+    with get_db() as db:
+        # Keep the target ID occupied until SQLite assigns the audit event its ID.
+        cursor = db.execute(
             """INSERT INTO logs
                (user_id, action, description, severity, related_service)
-               VALUES (?, ?, ?, ?, ?)""",
+               SELECT ?, 'AUDIT_LOG_DELETED', ?, 'Warning', 'audit'
+               FROM logs WHERE id = ?""",
             (
-                current_user()["id"], "AUDIT_LOG_DELETED",
+                current_user()["id"],
                 f"Administrator deleted audit log ID {log_id}.",
-                "Warning", "audit",
+                log_id,
             ),
         )
-        db.commit()
-    except sqlite3.DatabaseError:
-        db.rollback()
-        return _error("Unable to delete audit log.", 500)
+        if cursor.rowcount == 0:
+            return _error("Audit log not found.", 404)
+        db.execute("DELETE FROM logs WHERE id = ?", (log_id,))
     return jsonify({
         "status": "success",
         "message": "Audit log deleted successfully; deletion recorded.",

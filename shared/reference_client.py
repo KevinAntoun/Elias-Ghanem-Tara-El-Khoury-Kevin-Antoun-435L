@@ -26,7 +26,9 @@ def _get(owner, path):
             timeout=2,
         )
         if response.status_code == 404:
-            return None
+            if response.json() == {"status": "error", "message": "Not found."}:
+                return None
+            raise ValueError("Unexpected not-found response from reference endpoint")
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):

@@ -75,6 +75,10 @@ CREATE TABLE IF NOT EXISTS logs (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+CREATE INDEX IF NOT EXISTS idx_logs_user ON logs (user_id);
+CREATE INDEX IF NOT EXISTS idx_logs_severity ON logs (severity);
+CREATE INDEX IF NOT EXISTS idx_logs_service_severity ON logs (related_service, severity);
+
 CREATE TABLE IF NOT EXISTS vulnerabilities (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
