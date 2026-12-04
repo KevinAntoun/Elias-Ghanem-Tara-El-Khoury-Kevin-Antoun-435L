@@ -1,0 +1,53 @@
+x-audit-image: &audit-image
+  image: eece435l-audit:local
+  volumes:
+    - audit-data:/data
+
+x-runtime-env: &runtime-env
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET for both services}
+  REFERENCE_TOKEN_USERS_AUDIT: ${REFERENCE_TOKEN_USERS_AUDIT:?Set the token Audit uses for Users references}
+  AUDIT_TOKEN_USERS: ${AUDIT_TOKEN_USERS:?Set the token Users uses to publish audit events}
+
+services:
+  database-init:
+    <<: *audit-image
+    build:
+      context: ../..
+      dockerfile: services/audit/Dockerfile
+    command: ["python", "-m", "database.init_db"]
+
+  audit:
+    <<: *audit-image
+    pull_policy: never
+    command: ["python", "-m", "services.audit.app"]
+    environment:
+      <<: *runtime-env
+      USERS_SERVICE_URL: http://users:5001
+    ports:
+      - "127.0.0.1:${AUDIT_HOST_PORT:-5005}:5005"
+    depends_on:
+      database-init:
+        condition: service_completed_successfully
+      users:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5005/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 5
+
+  users:
+    <<: *audit-image
+    pull_policy: never
+    command: ["python", "-m", "services.users.app"]
+    environment:
+      <<: *runtime-env
+      AUDIT_SERVICE_URL: http://audit:5005
+    ports:
+      - "127.0.0.1:${USERS_HOST_PORT:-5001}:5001"
+    depends_on:
+      database-init:
+        condition: service_completed_successfully
+
+volumes:
+  audit-data:
