@@ -1,0 +1,12 @@
+Workload: 20000 seeded notifications for 50 users, 20 user histories, 10 x 2 searches, 200 reads by id, 200 creates, marks as read and deletes; 5 repetitions (median reported).
+Python 3.12.10 on win32
+
+operation                  median total (ms)
+user_history                          106.13
+search_admin                          180.50
+search_analyst_own                     45.64
+get_by_id                             225.08
+create                                976.06
+mark_read                             951.93
+delete                                934.47
+TOTAL                                3419.81

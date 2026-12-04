@@ -1,0 +1,61 @@
+         1403851 function calls (1396511 primitive calls) in 9.600 seconds
+
+   Ordered by: cumulative time
+   List reduced from 433 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.022    0.022    9.600    9.600 profile_notifications.py:93(workload)
+      840    0.008    0.000    9.543    0.011 profile_notifications.py:99(timed)
+      840    0.022    0.000    9.519    0.011 testing.py:204(open)
+      840    0.013    0.000    8.988    0.011 test.py:1062(open)
+      840    0.017    0.000    8.940    0.011 test.py:984(run_wsgi_app)
+      840    0.020    0.000    8.535    0.010 test.py:1230(run_wsgi_app)
+      840    0.012    0.000    8.450    0.010 app.py:1529(__call__)
+      840    0.015    0.000    8.438    0.010 app.py:1479(wsgi_app)
+      840    0.011    0.000    7.647    0.009 app.py:904(full_dispatch_request)
+      840    0.013    0.000    7.494    0.009 app.py:879(dispatch_request)
+      840    0.070    0.000    7.450    0.009 auth.py:107(wrapper)
+      200    0.001    0.000    2.540    0.013 profile_notifications.py:123(<lambda>)
+      200    0.002    0.000    2.539    0.013 test.py:1168(post)
+      200    0.001    0.000    2.514    0.013 profile_notifications.py:126(<lambda>)
+      200    0.002    0.000    2.513    0.013 test.py:1173(put)
+      240    0.002    0.000    2.340    0.010 test.py:1163(get)
+      200    0.001    0.000    2.137    0.011 profile_notifications.py:128(<lambda>)
+      200    0.002    0.000    2.136    0.011 test.py:1178(delete)
+     4180    2.133    0.001    2.133    0.001 {method 'execute' of 'sqlite3.Connection' objects}
+      200    0.003    0.000    2.035    0.010 internal_auth.py:43(wrapper)
+     1680    0.036    0.000    1.904    0.001 database.py:8(get_db)
+      600    1.767    0.003    1.767    0.003 {method 'commit' of 'sqlite3.Connection' objects}
+      840    1.636    0.002    1.686    0.002 {built-in method _sqlite3.connect}
+      200    0.001    0.000    1.175    0.006 profile_notifications.py:117(<lambda>)
+      200    0.004    0.000    1.149    0.006 routes.py:185(create_notification)
+      200    0.008    0.000    1.076    0.005 routes.py:339(mark_notification_read)
+      200    0.008    0.000    1.036    0.005 routes.py:161(insert_notification)
+      200    0.003    0.000    0.895    0.004 routes.py:383(delete_notification)
+       10    0.000    0.000    0.686    0.069 profile_notifications.py:111(<lambda>)
+       20    0.026    0.001    0.672    0.034 routes.py:248(search_notifications)
+
+
+         1403851 function calls (1396511 primitive calls) in 9.600 seconds
+
+   Ordered by: internal time
+   List reduced from 433 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     4180    2.133    0.001    2.133    0.001 {method 'execute' of 'sqlite3.Connection' objects}
+      600    1.767    0.003    1.767    0.003 {method 'commit' of 'sqlite3.Connection' objects}
+      840    1.636    0.002    1.686    0.002 {built-in method _sqlite3.connect}
+       40    0.355    0.009    0.355    0.009 {method 'fetchall' of 'sqlite3.Cursor' objects}
+      840    0.225    0.000    0.225    0.000 {method 'close' of 'sqlite3.Connection' objects}
+     1040    0.166    0.000    0.166    0.000 encoder.py:205(iterencode)
+    33380    0.133    0.000    0.133    0.000 routes.py:81(_notification)
+   151751    0.073    0.000    0.093    0.000 {built-in method builtins.isinstance}
+      840    0.070    0.000    7.450    0.009 auth.py:107(wrapper)
+   193200    0.056    0.000    0.056    0.000 api_jws.py:341(<genexpr>)
+     3360    0.056    0.000    0.114    0.000 {built-in method builtins.any}
+      840    0.044    0.000    0.165    0.000 test.py:671(get_environ)
+    14510    0.036    0.000    0.088    0.000 local.py:310(__get__)
+     1680    0.036    0.000    1.904    0.001 database.py:8(get_db)
+     1439    0.035    0.000    0.065    0.000 parse.py:469(urlsplit)
+
+

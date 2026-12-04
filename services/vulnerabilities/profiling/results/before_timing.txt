@@ -1,0 +1,13 @@
+Workload: 5000 seeded vulnerabilities, 50 assets, 200 reads by id, 200 creates, 200 updates, 200 deletes, 10 x (list + 3 searches); 5 repetitions (median reported).
+Python 3.12.10 on win32
+
+operation                  median total (ms)
+list_all                             1545.64
+search_severity_status                156.27
+search_cve_partial                    227.14
+search_asset                           95.91
+get_by_id                             712.90
+create                               2630.07
+update                               2095.91
+delete                               1883.73
+TOTAL                                9347.57

@@ -1,0 +1,10 @@
+operation                  before (ms)    after (ms)    change
+list_all                       1545.64       1164.02    -24.7%
+search_severity_status          156.27        110.01    -29.6%
+search_cve_partial              227.14        171.21    -24.6%
+search_asset                     95.91         68.26    -28.8%
+get_by_id                       712.90        642.16     -9.9%
+create                         2630.07       2287.45    -13.0%
+update                         2095.91       2155.31     +2.8%
+delete                         1883.73       2034.56     +8.0%
+TOTAL                          9347.57       8632.98     -7.6%

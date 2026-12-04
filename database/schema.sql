@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS threats (
     UNIQUE(threat_type, threat_value)
 );
 
+CREATE INDEX IF NOT EXISTS idx_threats_severity ON threats (severity);
+CREATE INDEX IF NOT EXISTS idx_threats_type_severity ON threats (threat_type, severity);
+
 CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY,
     user_id INTEGER REFERENCES users(id),
@@ -71,6 +74,10 @@ CREATE TABLE IF NOT EXISTS logs (
     related_service TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_logs_user ON logs (user_id);
+CREATE INDEX IF NOT EXISTS idx_logs_severity ON logs (severity);
+CREATE INDEX IF NOT EXISTS idx_logs_service_severity ON logs (related_service, severity);
 
 CREATE TABLE IF NOT EXISTS vulnerabilities (
     id INTEGER PRIMARY KEY,
@@ -86,6 +93,15 @@ CREATE TABLE IF NOT EXISTS vulnerabilities (
     resolution_date TEXT
 );
 
+-- Sprint II (Elias Ghanem, Service 7): indexes for the duplicate-CVE check
+-- and the vulnerability search filters.
+CREATE INDEX IF NOT EXISTS idx_vulnerabilities_cve_asset
+    ON vulnerabilities(cve_identifier, affected_asset_id);
+CREATE INDEX IF NOT EXISTS idx_vulnerabilities_asset
+    ON vulnerabilities(affected_asset_id);
+CREATE INDEX IF NOT EXISTS idx_vulnerabilities_severity_status
+    ON vulnerabilities(severity, status);
+
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -97,6 +113,11 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     read_at TEXT
 );
+
+-- Sprint II (Elias Ghanem, Service 8): a user's notification history is read
+-- newest first; this index returns those rows already in order.
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+    ON notifications(user_id, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS playbooks (
     id INTEGER PRIMARY KEY,
@@ -118,6 +139,11 @@ CREATE TABLE IF NOT EXISTS response_actions (
     completion_date TEXT,
     UNIQUE(playbook_id, step_number)
 );
+
+-- Sprint II (Elias Ghanem, Service 9): playbook names are unique ignoring
+-- case; this expression index serves the lower(name) duplicate check.
+CREATE INDEX IF NOT EXISTS idx_playbooks_name_lower
+    ON playbooks(lower(name));
 
 -- NEXT: agree on CHECK constraints for roles, severities, account statuses,
 -- incident/vulnerability state machines and delete policies. State transitions

@@ -1,0 +1,61 @@
+         1220238 function calls (1213568 primitive calls) in 8.370 seconds
+
+   Ordered by: cumulative time
+   List reduced from 435 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.021    0.021    8.370    8.370 profile_playbooks.py:94(workload)
+      710    0.006    0.000    8.308    0.012 profile_playbooks.py:99(timed)
+      710    0.016    0.000    8.288    0.012 testing.py:204(open)
+      710    0.010    0.000    7.815    0.011 test.py:1062(open)
+      710    0.013    0.000    7.776    0.011 test.py:984(run_wsgi_app)
+      710    0.016    0.000    7.442    0.010 test.py:1230(run_wsgi_app)
+      710    0.013    0.000    7.371    0.010 app.py:1529(__call__)
+      710    0.012    0.000    7.359    0.010 app.py:1479(wsgi_app)
+      710    0.008    0.000    6.728    0.009 app.py:904(full_dispatch_request)
+      710    0.013    0.000    6.607    0.009 app.py:879(dispatch_request)
+      710    0.053    0.000    6.573    0.009 auth.py:107(wrapper)
+      200    0.002    0.000    3.336    0.017 test.py:1168(post)
+      200    0.001    0.000    2.290    0.011 profile_playbooks.py:128(<lambda>)
+      200    0.002    0.000    2.288    0.011 test.py:1173(put)
+     5240    2.008    0.000    2.008    0.000 {method 'execute' of 'sqlite3.Connection' objects}
+      100    0.001    0.000    1.991    0.020 profile_playbooks.py:118(<lambda>)
+      500    1.623    0.003    1.623    0.003 {method 'commit' of 'sqlite3.Connection' objects}
+     1420    0.029    0.000    1.595    0.001 database.py:8(get_db)
+      210    0.002    0.000    1.507    0.007 test.py:1163(get)
+      710    1.381    0.002    1.422    0.002 {built-in method _sqlite3.connect}
+      100    0.001    0.000    1.347    0.013 profile_playbooks.py:122(<lambda>)
+      100    0.001    0.000    1.163    0.012 profile_playbooks.py:131(<lambda>)
+      100    0.001    0.000    1.163    0.012 test.py:1178(delete)
+      100    0.003    0.000    1.059    0.011 routes.py:439(create_playbook)
+      200    0.009    0.000    1.052    0.005 routes.py:547(update_action_status)
+      200    0.001    0.000    1.025    0.005 profile_playbooks.py:111(<lambda>)
+      100    0.007    0.000    0.975    0.010 routes.py:295(insert_playbook)
+      100    0.002    0.000    0.606    0.006 routes.py:513(add_action)
+      100    0.004    0.000    0.542    0.005 routes.py:323(insert_action)
+      100    0.002    0.000    0.515    0.005 routes.py:598(delete_playbook)
+
+
+         1220238 function calls (1213568 primitive calls) in 8.370 seconds
+
+   Ordered by: internal time
+   List reduced from 435 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     5240    2.008    0.000    2.008    0.000 {method 'execute' of 'sqlite3.Connection' objects}
+      500    1.623    0.003    1.623    0.003 {method 'commit' of 'sqlite3.Connection' objects}
+      710    1.381    0.002    1.422    0.002 {built-in method _sqlite3.connect}
+      510    0.226    0.000    0.226    0.000 {method 'fetchall' of 'sqlite3.Cursor' objects}
+      710    0.179    0.000    0.179    0.000 {method 'close' of 'sqlite3.Connection' objects}
+     1110    0.166    0.000    0.166    0.000 encoder.py:205(iterencode)
+   132376    0.061    0.000    0.078    0.000 {built-in method builtins.isinstance}
+      710    0.053    0.000    6.573    0.009 auth.py:107(wrapper)
+    20300    0.053    0.000    0.053    0.000 routes.py:152(_playbook)
+     2840    0.048    0.000    0.096    0.000 {built-in method builtins.any}
+   163300    0.046    0.000    0.046    0.000 api_jws.py:341(<genexpr>)
+      710    0.034    0.000    0.137    0.000 test.py:671(get_environ)
+    12550    0.032    0.000    0.078    0.000 local.py:310(__get__)
+     1420    0.029    0.000    1.595    0.001 database.py:8(get_db)
+     2730    0.029    0.000    0.041    0.000 decoder.py:344(raw_decode)
+
+

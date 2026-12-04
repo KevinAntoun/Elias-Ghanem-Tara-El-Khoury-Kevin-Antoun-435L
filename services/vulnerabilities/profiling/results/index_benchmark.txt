@@ -1,0 +1,21 @@
+Workload: 50000 vulnerabilities on 200 assets; median of 200 runs per query.
+
+== duplicate check on create (cve + asset)
+   without indexes: SCAN vulnerabilities
+   with indexes:    SEARCH vulnerabilities USING INDEX idx_vulnerabilities_cve_asset (cve_identifier=? AND affected_asset_id=?)
+   median time: 5.962 ms -> 0.031 ms (speed-up x194.21)
+
+== search by severity and status
+   without indexes: SCAN v | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+   with indexes:    SEARCH v USING INDEX idx_vulnerabilities_severity_status (severity=? AND status=?) | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+   median time: 15.510 ms -> 10.647 ms (speed-up x1.46)
+
+== search by affected asset
+   without indexes: SCAN v | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+   with indexes:    SEARCH v USING INDEX idx_vulnerabilities_asset (affected_asset_id=?) | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+   median time: 6.515 ms -> 0.634 ms (speed-up x10.27)
+
+== search by status (no index, control)
+   without indexes: SCAN v | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+   with indexes:    SEARCH v USING INDEX idx_vulnerabilities_severity_status (ANY(severity) AND status=?) | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN | USE TEMP B-TREE FOR ORDER BY
+   median time: 41.194 ms -> 54.413 ms (speed-up x0.76)

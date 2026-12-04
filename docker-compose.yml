@@ -1,0 +1,120 @@
+# Docker Compose deployment for Elias Ghanem's services and their dependencies.
+#
+#   docker compose up -d --build      start everything
+#   docker compose ps / logs          status and logs
+#   docker compose down               stop (the database volume is kept)
+#
+# Secrets come from the git-ignored .env file at run time (env_file); they are
+# never built into an image. All containers share one SQLite file on the named
+# volume security-incidents-data and talk over the security-incidents-net network.
+
+x-service-env: &service-env
+  HOST: 0.0.0.0
+  DATABASE_PATH: /data/security_incidents.db
+  USERS_SERVICE_URL: http://users:5001
+  ASSETS_SERVICE_URL: http://assets:5002
+  AUDIT_SERVICE_URL: http://audit:5005
+  VULNERABILITIES_SERVICE_URL: http://vulnerabilities:5007
+  NOTIFICATIONS_SERVICE_URL: http://notifications:5008
+  PLAYBOOKS_SERVICE_URL: http://playbooks:5009
+
+name: security-incidents
+
+services:
+  users:
+    build:
+      context: .
+      dockerfile: docker/dependency.Dockerfile
+      args: {SERVICE: users, PORT: "5001"}
+    image: security-incidents/users:dependency
+    env_file: .env
+    environment: *service-env
+    ports: ["5001:5001"]
+    volumes: [db-data:/data]
+    networks: [backend]
+    restart: unless-stopped
+
+  assets:
+    build:
+      context: .
+      dockerfile: docker/dependency.Dockerfile
+      args: {SERVICE: assets, PORT: "5002"}
+    image: security-incidents/assets:dependency
+    env_file: .env
+    environment: *service-env
+    ports: ["5002:5002"]
+    volumes: [db-data:/data]
+    networks: [backend]
+    depends_on:
+      users: {condition: service_healthy}
+    restart: unless-stopped
+
+  audit:
+    build:
+      context: .
+      dockerfile: docker/dependency.Dockerfile
+      args: {SERVICE: audit, PORT: "5005"}
+    image: security-incidents/audit:dependency
+    env_file: .env
+    environment: *service-env
+    ports: ["5005:5005"]
+    volumes: [db-data:/data]
+    networks: [backend]
+    depends_on:
+      users: {condition: service_healthy}
+    restart: unless-stopped
+
+  vulnerabilities:
+    build:
+      context: .
+      dockerfile: services/vulnerabilities/Dockerfile
+    image: security-incidents/vulnerabilities:2.0.0
+    env_file: .env
+    environment: *service-env
+    ports: ["5007:5007"]
+    volumes: [db-data:/data]
+    networks: [backend]
+    depends_on:
+      users: {condition: service_healthy}
+      assets: {condition: service_healthy}
+      audit: {condition: service_healthy}
+      notifications: {condition: service_healthy}
+    restart: unless-stopped
+
+  notifications:
+    build:
+      context: .
+      dockerfile: services/notifications/Dockerfile
+    image: security-incidents/notifications:2.0.0
+    env_file: .env
+    environment: *service-env
+    ports: ["5008:5008"]
+    volumes: [db-data:/data]
+    networks: [backend]
+    depends_on:
+      users: {condition: service_healthy}
+      audit: {condition: service_healthy}
+    restart: unless-stopped
+
+  playbooks:
+    build:
+      context: .
+      dockerfile: services/playbooks/Dockerfile
+    image: security-incidents/playbooks:2.0.0
+    env_file: .env
+    environment: *service-env
+    ports: ["5009:5009"]
+    volumes: [db-data:/data]
+    networks: [backend]
+    depends_on:
+      users: {condition: service_healthy}
+      audit: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  db-data:
+    name: security-incidents-data
+
+networks:
+  backend:
+    name: security-incidents-net

@@ -1,0 +1,76 @@
+Workload memory: start 51.54 MiB, peak 54.44 MiB, increase 2.91 MiB over 223 samples
+
+Filename: C:\Users\User\Desktop\MyStuff\AUB\EECE 435L\project\services\notifications\routes.py
+
+Line #    Mem usage    Increment  Occurrences   Line Contents
+=============================================================
+   248    51.77 MiB    51.77 MiB           1   @bp.get("/search")
+   249                                         @require_roles("ADMIN", "ANALYST", "AUDITOR")
+   250                                         def search_notifications():
+   251                                             """GET /notifications/search: filter by user, type, severity and status.
+   252                                         
+   253                                             Author: Elias Ghanem.
+   254                                         
+   255                                             Query names: user_id, notification_type, severity, status. All filters
+   256                                             are exact matches combined with AND, and at least one is required.
+   257                                             Analysts only see their own notifications. Returns 200 (possibly with an
+   258                                             empty list), 400, 401, 403 or 500.
+   259                                             """
+   260    51.77 MiB     0.00 MiB           1       supplied = request.args.to_dict(flat=False)
+   261    51.77 MiB     0.00 MiB           1       if not supplied:
+   262                                                 return _error("At least one search filter is required.", 400)
+   263    51.77 MiB     0.00 MiB           1       unknown = set(supplied) - SEARCH_FIELDS
+   264    51.77 MiB     0.00 MiB           1       if unknown:
+   265                                                 return _error("Unsupported filter(s): " + ", ".join(sorted(unknown)), 400)
+   266                                         
+   267    51.77 MiB     0.00 MiB           1       clauses = []
+   268    51.77 MiB     0.00 MiB           1       params = []
+   269    51.77 MiB     0.00 MiB           2       for name, values in supplied.items():
+   270    51.77 MiB     0.00 MiB           1           if len(values) != 1 or not values[0].strip():
+   271                                                     return _error(f"{name} must be provided exactly once and not be empty.", 400)
+   272    51.77 MiB     0.00 MiB           1           value = values[0].strip()
+   273    51.77 MiB     0.00 MiB           1           if name == "user_id":
+   274                                                     if not re.fullmatch(r"[0-9]+", value) or int(value) <= 0:
+   275                                                         return _error("user_id must be a positive integer.", 400)
+   276                                                     if _owner_only() and int(value) != current_user()["id"]:
+   277                                                         return _error("You can only search your own notifications.", 403)
+   278                                                     clauses.append("user_id = ?")
+   279                                                     params.append(int(value))
+   280    51.77 MiB     0.00 MiB           1           elif name == "notification_type":
+   281                                                     if value not in NOTIFICATION_TYPES:
+   282                                                         return _error(
+   283                                                             "notification_type must be one of: " + ", ".join(NOTIFICATION_TYPES) + ".",
+   284                                                             400,
+   285                                                         )
+   286                                                     clauses.append("notification_type = ?")
+   287                                                     params.append(value)
+   288    51.77 MiB     0.00 MiB           1           elif name == "severity":
+   289                                                     if value not in SEVERITIES:
+   290                                                         return _error("severity must be one of: " + ", ".join(SEVERITIES) + ".", 400)
+   291                                                     clauses.append("severity = ?")
+   292                                                     params.append(value)
+   293    51.77 MiB     0.00 MiB           1           elif name == "status":
+   294    51.77 MiB     0.00 MiB           1               if value not in STATUSES:
+   295                                                         return _error("status must be one of: " + ", ".join(STATUSES) + ".", 400)
+   296    51.77 MiB     0.00 MiB           1               clauses.append("status = ?")
+   297    51.77 MiB     0.00 MiB           1               params.append(value)
+   298                                         
+   299    51.77 MiB     0.00 MiB           1       if _owner_only() and "user_id" not in supplied:
+   300                                                 clauses.append("user_id = ?")
+   301                                                 params.append(current_user()["id"])
+   302                                         
+   303    51.77 MiB     0.00 MiB           1       try:
+   304    56.75 MiB     2.75 MiB           3           rows = get_db().execute(
+   305    51.77 MiB     0.00 MiB           1               SELECT_SQL + " WHERE " + " AND ".join(clauses) + NEWEST_FIRST, params
+   306    56.75 MiB     2.23 MiB           1           ).fetchall()
+   307                                             except sqlite3.DatabaseError:
+   308                                                 return _error("Unable to search notifications.", 500)
+   309                                         
+   310    59.45 MiB     2.69 MiB        9802       notifications = [_notification(row) for row in rows]
+   311    63.36 MiB     3.91 MiB           3       return jsonify({
+   312    59.45 MiB     0.00 MiB           1           "status": "success",
+   313    59.45 MiB     0.00 MiB           1           "count": len(notifications),
+   314    59.45 MiB     0.00 MiB           1           "notifications": notifications,
+   315    63.36 MiB     0.00 MiB           1       }), 200
+
+
